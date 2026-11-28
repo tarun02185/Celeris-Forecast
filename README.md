@@ -35,6 +35,22 @@ This workspace already has an isolated `.venv` and a local uv bootstrap in `.too
 
 The Anaconda interpreter supplies Python 3.12.7; project packages live in `.venv`. Its base packages were not modified. The baseline estimators and original CatBoost reference run on CPU. GPU environment setup and benchmarking remain deferred. Dependencies are pinned in `uv.lock`.
 
+## Portable provisional run packages
+
+Package one saved run and a clean, committed source snapshot without retraining or changing the workspace's active run:
+
+```powershell
+& ./.venv/Scripts/python.exe -m celeris.cli package-run --run-id 20261128T054046Z_bb7e304e --destination outputs/packages/b1-checkpoint.zip
+& ./.venv/Scripts/python.exe -m celeris.cli verify-package outputs/packages/b1-checkpoint.zip
+& ./.venv/Scripts/python.exe -m celeris.cli restore-package outputs/packages/b1-checkpoint.zip --destination outputs/rehearsals/b1-checkpoint
+```
+
+The ZIP contains the committed Python/UI source, tests, configuration, both lockfiles, font licences, the original run manifest and every registered artifact. `package_manifest.json` records the source commit, original run/input hashes, every payload hash/size, exact submission row count and explicit limitations. `RESTORE.txt` gives installation and serving commands. The source snapshot comes from Git, requires a clean working tree, and describes the packaged serving code; the original run retains its own fitting-code provenance. No model equivalence or reproducible refit is inferred from a source snapshot.
+
+Verification streams every member's hash, checks the exact inventory and original artifact registrations, and validates the submission against saved forecast points, rounding, test keys and lifecycle. Historical target tables are copied and hashed as opaque files, not decoded for evaluation. Unsafe paths, symlinks, case-colliding names, altered provenance and unsupported final-release claims are rejected. Packages publish only after verification and never overwrite an existing destination. Restoration verifies before writing and requires a new directory; its local active pointer selects the packaged run and cannot change the originating workspace. Hashes establish integrity, not publisher authenticity.
+
+Local `docs/`, input ZIP/PDFs, environments, built UI, separate evidence bundles and the planning database are excluded. Saved run artifacts themselves contain supplied data and original evidence; the package is not redacted. Missing standalone event/interval/anomaly/scenario/procurement evidence remains explicitly unavailable after restore. Install dependencies and rebuild the UI using `RESTORE.txt`; cached or network-accessible dependencies are required. These are **provisional checkpoint packages**, not the final submission package or a Gate C/D pass. Champion-policy freeze, locked evaluation/refit, validated future joint paths and final release acceptance remain open. DishTS remains excluded.
+
 ## Local control tower
 
 Node.js 24 or later is required for the UI. Its dependencies are pinned separately in `ui/package-lock.json`; Python continues to use the existing environment and `uv.lock`.
@@ -89,7 +105,7 @@ The browser suite uses installed Microsoft Edge on Windows; on other systems ins
 
 `outputs/active_run.json` identifies the current `outputs/runs/<run_id>/` directory. It contains `submission.csv`, both baseline forecasts, canonical observations, raw/source records, correction and issue ledgers, reference tables, a quality report, input profiles, model provenance, DuckDB catalog and a hash manifest. Generated data and environments are excluded from version control.
 
-`celeris validate` rechecks artifact hashes, exact submission coverage/order and lifecycle constraints. `manifest.json` records the input/configuration/code hashes, interpreter, tested package versions, model status and known limitations.
+`celeris validate` rechecks artifact hashes, exact submission coverage/order, equality to saved forecast quantities, finite nonnegative points, half-up rounding, configured row count and complete lifecycle membership. `manifest.json` records the input/configuration/code hashes, interpreter, tested package versions, model status and known limitations.
 
 | Endpoint | Purpose |
 | --- | --- |

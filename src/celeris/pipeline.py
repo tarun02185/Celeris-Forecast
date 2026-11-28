@@ -143,6 +143,11 @@ def run_pipeline(archive, output, config=None):
 def validate_run(output, run_id=None):
     path, manifest = resolve_run(output, run_id)
     validate_artifacts(path, manifest)
+    return validate_saved_contract(path, manifest)
+
+
+def validate_saved_contract(path, manifest):
+    """Validate saved forecast semantics without decoding historical target tables."""
     keys = pd.read_parquet(path / "test_key.parquet")
     exported = pd.read_csv(path / "submission.csv", keep_default_na=False)
     validate_submission(exported, keys)

@@ -60,6 +60,16 @@ def main():
     events = sub.add_parser('event-calendar', help='Save scoped forecast event availability without fitting or applying effects')
     events.add_argument('--output', type=Path, default=Path('outputs'))
     events.add_argument('--run-id')
+    package = sub.add_parser('package-run', help='Package committed source and one saved run as a provisional checkpoint')
+    package.add_argument('--output', type=Path, default=Path('outputs'))
+    package.add_argument('--run-id')
+    package.add_argument('--source', type=Path, default=Path('.'), help='Clean repository root')
+    package.add_argument('--destination', type=Path, required=True, help='New ZIP path; never overwritten')
+    verify_package = sub.add_parser('verify-package', help='Check all package hashes and the saved submission contract')
+    verify_package.add_argument('package', type=Path)
+    restore_package = sub.add_parser('restore-package', help='Verify and restore a provisional package into a new directory')
+    restore_package.add_argument('package', type=Path)
+    restore_package.add_argument('--destination', type=Path, required=True)
     serve = sub.add_parser("serve", help="Start local analytics and isolated planning jobs")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
@@ -114,6 +124,15 @@ def main():
     elif args.command == 'event-calendar':
         from .event_calendar import build_event_calendar
         print(json.dumps({'event_calendar_path': str(build_event_calendar(args.output, args.run_id))}, indent=2))
+    elif args.command == 'package-run':
+        from .release import package_run
+        print(json.dumps(package_run(args.output, args.destination, args.source, args.run_id), indent=2))
+    elif args.command == 'verify-package':
+        from .release import verify_package
+        print(json.dumps(verify_package(args.package), indent=2))
+    elif args.command == 'restore-package':
+        from .release import restore_package
+        print(json.dumps(restore_package(args.package, args.destination), indent=2))
     else:
         import uvicorn
         from .api import create_app
