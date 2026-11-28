@@ -195,6 +195,8 @@ The comparison took 238.64 seconds, including 74.92 seconds for the two selector
 
 ### Expert anomaly and driver register
 
+The continuation audit corrected this backend under detector policy v2. Earlier local bundles are retained for audit but rejected by the API because they included locked-period inventory and used incomplete scope/missing-value handling. Run `celeris detect` again to create a new, separate bundle. Existing forecasts and submissions are unchanged.
+
 ```powershell
 & ./.venv/Scripts/python.exe -m celeris.cli detect
 & ./.venv/Scripts/python.exe -m celeris.cli detect --run-id 20261128T054046Z_bb7e304e
@@ -206,4 +208,8 @@ Every register row carries the source run, the observation window used, an anoma
 
 Driver tables report family and application (ICE/EV/Universal) lag associations after trailing-year level control, split into early and late windows, plus same-calendar event indices. These describe associations, not causal effects. Master and event publication vintages remain unavailable, so a conflict can be a late correction rather than a wrong transaction. A long silence is a suspicion, not a confirmed lost account. The paged `/api/anomalies`, `/api/anomalies/{anomaly_id}` and `/api/drivers` endpoints serve the bundle; they return 409 until `celeris detect` has produced one for the pinned run.
 
-The local `docs/07-Implementation-Status.md` tracks detailed implementation progress. The current quarterly distribution-shift protocol has a calendar-support no-go and remains disabled. The four React workspaces now provide the local shell and existing evidence views; the lifecycle, stockout and driver tabs, calibrated uncertainty, scenarios, procurement, filtered exports and final packaging stay in the committed final scope.
+Version-2 bundles additionally save commercial finding membership, compact development-only driver inputs and `macro_associations.parquet`. All five API filters apply: register filters match historical assignments inside each finding's evidence window while preserving its full evidence population; driver filters recompute descriptive statistics on the selected observations. Pass `detection_id` to pin both listing and detail calls to the same immutable bundle. Source lineage and bundle hashes are verified. Non-finite evidence is JSON null.
+
+`/api/drivers` labels `cohort_lags` as demand autocorrelation and reports actual macro associations separately. Macro analysis uses fixed calendar lags 1/2/3/6, observed-quality values, year-over-year indicator differences and log changes in matched-series shipment totals. Early/late windows report sample counts, support (at least 12 nonconstant pairs) and sign agreement; every lag is retained, without a best-lag search. Publication/revision vintages are unavailable. These retrospective saved-run diagnostics are not training or model-selection inputs, do not establish causality, and do not implement an EV transition model.
+
+The local `docs/07-Implementation-Status.md` tracks detailed implementation progress; `docs/08-Continuation-Audit.md` records the handoff review. Step 11 is the still-unfinished expert forecast layer; step 12 contains the evidence-reuse UI views. The quarterly distribution-shift no-go remains in force. Calibrated uncertainty, scenarios, procurement, filtered exports and final packaging remain in scope.

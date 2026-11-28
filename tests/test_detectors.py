@@ -8,7 +8,8 @@ import pytest
 from celeris.api import create_app
 from celeris.detectors import (customer_switches, detect_run, driver_tables, early_buying,
                                holiday_effects, lost_account_signals, master_conflicts,
-                               ordering_cycle_changes, structural_breaks, supply_constraints)
+                               ordering_cycle_changes, structural_breaks, supply_constraints, series_frame)
+from celeris.driver_analysis import macro_associations
 from celeris.storage import RunWriter, file_hash
 
 
@@ -40,13 +41,14 @@ def test_structural_break_commits_to_the_departure_month():
     assert structural_breaks(flat, *empty_index()) == []
 
 
-def test_structural_break_is_attributed_to_a_nearby_event_or_ledger_correction():
+def test_structural_break_keeps_nearby_evidence_without_claiming_a_cause():
     series = monthly("S1", "India", "2022-01", [10] * 24 + [30] * 12)
     events = {("S1", "India"): [{"event_id": "E1", "event_type": "Promotion",
                                  "description": "Promo", "month": pd.Timestamp("2024-02")}]}
-    assert structural_breaks(series, events, {})[0]["classification"] == "real_event"
+    finding = structural_breaks(series, events, {})[0]
+    assert finding["classification"] == "uncertain" and finding["evidence"]["nearby_events"]
     corrections = {("S1", "India", pd.Timestamp("2024-01")): 2}
-    assert structural_breaks(series, {}, corrections)[0]["classification"] == "error"
+    assert structural_breaks(series, {}, corrections)[0]["classification"] == "uncertain"
 
 
 def test_ordering_cycle_change_compares_recent_and_previous_windows():
@@ -67,7 +69,7 @@ def test_customer_switch_requires_adjacent_observed_months():
 
 
 def test_lost_account_checks_stockouts_and_lifecycle():
-    series = monthly("S1", "India", "2022-01", [10] * 35)
+    series = monthly("S1", "India", "2022-01", [10] * 35 + [0] * 4)
     master = pd.DataFrame([{"sku_id": "S1", "eol_month": pd.NaT, "replaces_sku": None}])
     stockouts = pd.DataFrame(columns=["sku_id", "region", "month", "stockout_days"])
     found = lost_account_signals(series, master, stockouts)
@@ -77,6 +79,10 @@ def test_lost_account_checks_stockouts_and_lifecycle():
     assert lost_account_signals(series, master, blocked) == []
     ended = pd.DataFrame([{"sku_id": "S1", "eol_month": pd.Timestamp("2024-11"), "replaces_sku": None}])
     assert lost_account_signals(series, ended, stockouts) == []
+    assert lost_account_signals(series.iloc[:35], master, stockouts) == []
+    missing = series.copy()
+    missing.loc[35:, "observation_state"] = "row_missing"
+    assert lost_account_signals(missing, master, stockouts) == []
 
 
 def test_master_conflicts_flag_lifecycle_and_mapping_disagreements():
@@ -217,3 +223,117 @@ def test_api_serves_register_detail_and_drivers_after_detection(detection_run):
     drivers = client.get("/api/drivers")
     assert drivers.status_code == 200
     assert {"cohort_lags", "event_effects", "policy", "limitations"} <= set(drivers.json())
+
+
+def test_missing_months_never_become_zero_or_cycle_support():
+    observation = monthly("S1", "India", "2022-01", [10, 20] * 6 + list(np.linspace(10, 21, 12)))
+    observation.loc[12:20, "observation_state"] = "row_missing"
+    frame = series_frame(observation)
+    assert frame.loc[12:20, "units"].isna().all()
+    assert ordering_cycle_changes(frame) == []
+    observation.loc[0, "units_shipped_clean"] = 0
+    assert series_frame(observation).iloc[0].units == 0
+
+
+def test_break_confirmation_uses_a_nonoverlapping_window():
+    transient = monthly("S1", "India", "2022-01", [10] * 24 + [30] * 3 + [10] * 9)
+    assert structural_breaks(transient, {}, {}) == []
+
+
+def test_master_conflict_survives_inactive_cleaning_state():
+    observation = monthly("S1", "India", "2022-01", [5] * 12, observation_state="inactive")
+    master = pd.DataFrame([{"sku_id": "S1", "family": "Parts", "business_unit": "Manufacturing",
+                            "launch_month": pd.Timestamp("2023-01"), "eol_month": pd.NaT}])
+    result = master_conflicts(series_frame(observation), master)
+    assert result[0]["evidence"]["conflict"] == "before_launch"
+    assert result[0]["evidence"]["units"] == 60
+
+
+def test_supply_constraints_exclude_locked_months_and_preserve_zero_requests():
+    stockouts = pd.DataFrame([{"sku_id": "S1", "region": "India", "month": pd.Timestamp(month),
+        "requested_units": 0, "shipped_units": 0, "lost_units": 0, "backordered_units": 0,
+        "fill_rate_pct": 0, "stockout_days": 1, "reason": "capacity"} for month in ["2025-03", "2025-04"]])
+    result = supply_constraints(stockouts, pd.DataFrame([{"sku_id": "S1", "family": "Parts"}]))
+    assert len(result) == 1 and result[0]["month"] == pd.Timestamp("2025-03")
+    assert result[0]["evidence"]["unconstrained_demand_estimate"] == 0
+    assert result[0]["evidence"]["demand_basis"] == "known_requested"
+
+
+def test_detection_all_inputs_ignore_locked_rows(detection_run):
+    root, writer = detection_run
+    first = detect_run(root)
+    # Change every date-bearing source only inside the locked interval, preserving valid hashes.
+    manifest_path = writer.final / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    for item in manifest["artifacts"]:
+        path = writer.final / item["relative_path"]
+        frame = pd.read_parquet(path)
+        if "month" not in frame:
+            continue
+        extra = frame.iloc[[0]].copy()
+        extra["month"] = pd.Timestamp("2025-04")
+        if "units_shipped_clean" in extra:
+            extra["units_shipped_clean"] = 999999
+        if "requested_units" in extra:
+            extra["requested_units"] = 999999
+        pd.concat([frame, extra], ignore_index=True).to_parquet(path, index=False)
+        item["sha256"] = file_hash(path)
+    manifest_path.write_text(json.dumps(manifest))
+    second = detect_run(root, "fixture")
+    for name in ["anomaly_register.parquet", "anomaly_scope.parquet", "driver_lag_stability.parquet", "driver_event_effects.parquet"]:
+        pd.testing.assert_frame_equal(pd.read_parquet(first / name), pd.read_parquet(second / name))
+    register = pd.read_parquet(second / "anomaly_register.parquet")
+    assert register.window_end.le(pd.Timestamp("2025-03")).all()
+    for raw in register.evidence_json:
+        json.loads(raw, parse_constant=lambda value: pytest.fail(f"Non-finite JSON: {value}"))
+
+
+@pytest.mark.parametrize("dimension", ["family", "sku", "region", "channel", "customer"])
+def test_anomaly_and_driver_apis_apply_every_scope(detection_run, dimension):
+    root, _ = detection_run
+    detect_run(root)
+    client = TestClient(create_app(root))
+    assert client.get("/api/anomalies", params={dimension: "nonexistent"}).json()["total"] == 0
+    drivers = client.get("/api/drivers", params={dimension: "nonexistent"})
+    assert drivers.status_code == 200
+    assert drivers.json()["cohort_lags"] == drivers.json()["event_effects"] == drivers.json()["macro_associations"] == []
+    detail_id = client.get("/api/anomalies").json()["anomalies"][0]["anomaly_id"]
+    assert client.get(f"/api/anomalies/{detail_id}", params={dimension: "nonexistent"}).status_code == 404
+
+
+def test_detection_detail_can_pin_bundle_and_rejects_legacy_or_changed_source(detection_run):
+    root, writer = detection_run
+    first, second = detect_run(root), detect_run(root)
+    client = TestClient(create_app(root))
+    listing = client.get("/api/anomalies", params={"detection_id": first.name}).json()
+    assert listing["detection_id"] == first.name
+    assert client.get("/api/anomalies", params={"detection_id": "../bad"}).status_code == 422
+    path = second / "manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest["schema_version"] = 1
+    path.write_text(json.dumps(manifest))
+    assert client.get("/api/anomalies", params={"detection_id": second.name}).status_code == 409
+    source = writer.final / "manifest.json"
+    source.write_text(source.read_text() + " ")
+    assert client.get("/api/anomalies", params={"run_id": "fixture", "detection_id": first.name}).status_code == 409
+
+
+def test_macro_associations_use_actual_indicators_calendar_lags_and_quality():
+    rng = np.random.default_rng(42)
+    dates = pd.date_range("2019-01", "2025-03", freq="MS")
+    values = rng.normal(50, 5, len(dates))
+    units = np.expm1(np.r_[3., values[:-1] / 10])
+    series = monthly("S1", "India", "2019-01", units)
+    master = pd.DataFrame([{"sku_id": "S1", "application": "EV"}])
+    macro = pd.DataFrame({"month": dates, "indicator": "PMI", "clean_value": values, "quality_state": "observed"})
+    result = macro_associations(series, master, macro)
+    exact = result.loc[result.lag.eq(1)]
+    assert exact.supported.all() and np.allclose(exact.correlation, 1)
+    assert exact.sign_agreement.all() and exact.minimum_matched_series.eq(1).all()
+    contaminated = pd.concat([macro, pd.DataFrame([{"month": pd.Timestamp("2025-04"), "indicator": "PMI", "clean_value": 1e9, "quality_state": "observed"}])])
+    pd.testing.assert_frame_equal(result, macro_associations(series, master, contaminated))
+    gaps = macro.copy()
+    gaps.loc[[20, 21, 55], "quality_state"] = "provisional_duplicate_median"
+    changed = macro_associations(series, master, gaps)
+    assert changed.pairs.sum() < result.pairs.sum()
+    assert np.allclose(changed.loc[changed.lag.eq(1) & changed.supported, "correlation"], 1)
