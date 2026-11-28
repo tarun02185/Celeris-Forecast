@@ -38,8 +38,10 @@ class PipelineConfig(BaseModel):
                 raise ValueError("Months must be YYYY-MM")
         if not self.history_start <= self.cutoff_month < self.forecast_end:
             raise ValueError("Invalid history/forecast window")
-        if self.baseline not in {"B1", "B2"} or self.device != "CPU" or self.experiment_enabled:
-            raise ValueError("This checkpoint supports CPU models with a baseline submission; experiments remain gated")
+        if self.experiment_enabled:
+            raise ValueError("The DishTS-inspired experiment is permanently on hold and cannot be enabled")
+        if self.baseline not in {"B1", "B2"} or self.device != "CPU":
+            raise ValueError("This checkpoint supports CPU models with a baseline submission")
         return self
 
 

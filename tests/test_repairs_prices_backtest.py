@@ -246,6 +246,18 @@ def test_pipeline_backtest_artifacts_and_filtered_accuracy_api(temporal_frames, 
         assert candidate_hashes == {p.name: file_hash(p) for p in candidate.iterdir()}
         assert original_hashes == {p.name: file_hash(p) for p in path.iterdir()}
         assert (output / "active_run.json").read_bytes() == pointer
+        from celeris.intermittent import benchmark_intermittent
+        intermittent = benchmark_intermittent(archive, output, candidate.name)
+        m2 = pd.read_parquet(intermittent / "backtest_prediction.parquet")
+        assert set(m2.model_id) == {"B1", "B2", "M1", "M1F", "M2"}
+        assert not m2.loc[m2.model_id.eq("M2"), "m2_applied"].any()
+        pd.testing.assert_frame_equal(enriched.drop(columns="run_id"),
+            m2.loc[m2.model_id.ne("M2"), enriched.columns.drop("run_id")].reset_index(drop=True))
+        compared = pd.read_csv(intermittent / "paired_comparisons.csv")
+        assert set(compared.baseline_id) == {"B1", "B2", "M1", "M1F"}
+        assert candidate_hashes == {p.name: file_hash(p) for p in candidate.iterdir()}
+        assert original_hashes == {p.name: file_hash(p) for p in path.iterdir()}
+        assert (output / "active_run.json").read_bytes() == pointer
         with pytest.raises(ValueError, match="original M1"):
             benchmark_features(archive, output, candidate.name)
         bad_archive = tmp_path / "changed.zip"

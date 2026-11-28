@@ -114,5 +114,5 @@ def test_event_scope_conjunction_and_day_overlap():
 
 
 def test_experiment_gate_is_closed():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="permanently on hold"):
         PipelineConfig(experiment_enabled=True)

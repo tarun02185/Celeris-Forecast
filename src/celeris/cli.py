@@ -29,6 +29,11 @@ def main():
     feature_benchmark.add_argument("--input", type=Path, required=True)
     feature_benchmark.add_argument("--output", type=Path, default=Path("outputs"))
     feature_benchmark.add_argument("--run-id")
+    intermittent = sub.add_parser("intermittent-benchmark", help="Compare fixed M2 TSB in a separate bundle; do not activate")
+    intermittent.add_argument("--input", type=Path, required=True)
+    intermittent.add_argument("--output", type=Path, default=Path("outputs"))
+    intermittent.add_argument("--run-id")
+    intermittent.add_argument("--protocol", type=Path, default=Path("config/intermittent_protocol.json"))
     serve = sub.add_parser("serve", help="Start the read-only local API")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
@@ -58,6 +63,10 @@ def main():
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .feature_benchmark import benchmark_features
         print(json.dumps({"run_path": str(benchmark_features(args.input, args.output, args.run_id))}, indent=2))
+    elif args.command == "intermittent-benchmark":
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        from .intermittent import benchmark_intermittent
+        print(json.dumps({"benchmark_path": str(benchmark_intermittent(args.input, args.output, args.run_id, args.protocol))}, indent=2))
     else:
         import uvicorn
         from .api import create_app
