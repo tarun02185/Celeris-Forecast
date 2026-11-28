@@ -89,6 +89,8 @@ def exposure_index(exposures, events, series, event_ids=None):
         selected = selected.loc[selected.event_id.isin(event_ids)]
     observed = series.loc[series.observation_state.eq("observed")]
     lookup = observed.set_index(["sku_id", "region", "month"]).units
+    # Avoid walking the full-run exposure table for an empty or narrow API scope.
+    selected = selected.loc[pd.MultiIndex.from_frame(selected[["sku_id", "region", "month"]]).isin(lookup.index)]
     # A comparator exposed to another recorded event is not an unexposed control.
     exposed = set(zip(exposures.sku_id, exposures.region, exposures.month))
     rows = []
@@ -329,7 +331,7 @@ def supply_constraints(stockouts, master):
 
 
 def holiday_effects(series, events, exposures, minimum=HOLIDAY_MINIMUM, threshold=HOLIDAY_INDEX):
-    holiday = events.loc[events.event_type.eq("Holiday") & events.start_date.le(ANALYSIS_END)]
+    holiday = events.loc[events.event_type.eq("Holiday") & events.start_date.le(ANALYSIS_END + pd.offsets.MonthEnd(0))]
     if holiday.empty:
         return []
     indexed = exposure_index(exposures, events, series, set(holiday.event_id))
@@ -377,11 +379,12 @@ def early_buying(series, prices, events):
     price_events = events.loc[events.event_type.eq("Price Change")]
     observed = series.loc[series.observation_state.eq("observed")]
     lookup = observed.set_index(["sku_id", "region", "month"]).units
+    regions_by_sku = observed.groupby("sku_id").region.unique().to_dict()
     results = []
     for rise in rises:
         sku, month = rise["sku_id"], rise["month"]
         excesses, post_excesses, compared_regions = [], [], []
-        for region in observed.loc[observed.sku_id.eq(sku), "region"].dropna().unique():
+        for region in regions_by_sku.get(sku, []):
             def value(at):
                 return lookup.get((sku, region, at), np.nan)
             neighbours = []

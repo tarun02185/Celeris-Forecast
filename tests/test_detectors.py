@@ -259,6 +259,14 @@ def test_supply_constraints_exclude_locked_months_and_preserve_zero_requests():
     assert result[0]["evidence"]["demand_basis"] == "known_requested"
 
 
+def test_holiday_start_inside_final_development_month_is_included():
+    series = monthly("S1", "India", "2024-03", [10] * 12 + [20])
+    events = pd.DataFrame([{"event_id": "E", "event_type": "Holiday", "description": "Festival",
+                            "start_date": pd.Timestamp("2025-03-15"), "end_date": pd.Timestamp("2025-03-16")}])
+    exposure = pd.DataFrame([{"event_id": "E", "sku_id": "S1", "region": "India", "month": pd.Timestamp("2025-03")}])
+    assert len(holiday_effects(series, events, exposure, minimum=1)) == 1
+
+
 def test_detection_all_inputs_ignore_locked_rows(detection_run):
     root, writer = detection_run
     first = detect_run(root)

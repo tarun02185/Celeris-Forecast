@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, FileSearch, Info } from 'lucide-react';
 import { DataTable, Empty, Metrics, Pager, Panel, Status, Timeline } from './components';
+import { AnomalyRegister } from './analysis';
 import { apiUrl, changeQuery, month, money, number, percent, useApi, workspace, type Row } from './state';
 
 export type OpenEvidence = (id: string, element: HTMLElement) => void;
@@ -184,7 +185,8 @@ export function Evidence({ params, tab, openEvidence }: { params: URLSearchParam
     { title: 'Known request records', value: number(quality.data.known_requests), note: 'Supplied inventory coverage Â· Full run' },
   ]}/><Panel title="Source dispositions" note="Global inputs Â· Full-run summary, independent of commercial filters"><DataTable caption="Full-run source dispositions" rows={Object.entries(quality.data.dispositions).map(([name, values]) => ({ name, ...(values as Row) }))} columns={[{ key: 'name', label: 'Source' }, ...['retained', 'corrected', 'quarantined', 'superseded'].map(key => ({ key, label: key[0].toUpperCase() + key.slice(1), numeric: true, render: (r: Row) => number(r[key]) }))]}/></Panel></>}</Status>}
     {tab !== 'health' && <Panel title="Flagged timeline" note="Corrections and quarantines per issue month in this selection · Select a bar to open its evidence"><Flags params={params} openEvidence={openEvidence}/></Panel>}
-    <Panel title={tab === 'health' ? 'Inspect source evidence' : 'Anomaly and issue register'} note="Commercial filters apply to attributable rows. Global/unresolved issues remain in the unfiltered register."><p className="note">Classification, reasons and dispositions come from the saved pipeline. Advanced structural-break and lost-account detectors are not yet available.</p><Issues params={params} openEvidence={openEvidence}/></Panel></>;
+    {tab !== 'health' && <AnomalyRegister params={params} openEvidence={openEvidence}/>}
+    <Panel title={tab === 'health' ? 'Inspect source evidence' : 'Cleaning issue register'} note="Commercial filters apply to attributable rows. Global/unresolved issues remain in the unfiltered register."><p className="note">Classification, reasons and dispositions come from the saved pipeline.{tab !== 'health' && ' First five issues shown; open Data health for the complete cleaning register.'}</p><Issues params={params} openEvidence={openEvidence} compact={tab !== 'health'}/></Panel></>;
 }
 
 const unavailable: Record<string, [string, string]> = {
@@ -208,8 +210,10 @@ export function Downloads({ params }: { params: URLSearchParams }) {
 
 export function EvidenceDetail({ params }: { params: URLSearchParams }) {
   const issue = params.get('issue_id');
-  const result = useApi(issue ? apiUrl('evidence/' + encodeURIComponent(issue), params, false) : null);
+  const anomaly = issue?.startsWith('anomaly:');
+  const result = useApi(issue ? apiUrl(anomaly ? 'anomalies/' + encodeURIComponent(issue.slice(8)) : 'evidence/' + encodeURIComponent(issue), params, !!anomaly) : null);
   if (!issue) return <p>No issue selected. Open a record from the evidence register.</p>;
+  if (anomaly) return <Status {...result}>{result.data && <><h3>Detector evidence</h3><p>Bundle <code>{result.data.detection_id}</code>. Evidence describes the full matched finding, not a causal conclusion.</p><dl className="evidence-fields">{Object.entries(result.data.anomaly).filter(([key]) => key !== 'evidence').map(([key, value]) => <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{value == null ? '—' : String(value)}</dd></div>)}</dl><h3>Supporting observations</h3><pre>{JSON.stringify(result.data.anomaly.evidence, null, 2)}</pre><button onClick={() => { const row = result.data!.anomaly; changeQuery({ sku: row.sku_id || null, region: row.region || null }); workspace('/demand', 'explorer'); }}>View related history</button></>}</Status>;
   function parse(value: string) { try { return JSON.parse(value); } catch { return value; } }
   return <Status {...result}>{result.data && <><dl className="evidence-fields">{Object.entries(result.data.issue).filter(([key]) => key !== 'run_id').map(([key, value]) => <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{value == null ? 'â€”' : String(value)}</dd></div>)}</dl><h3>Original source rows</h3>{result.data.source_rows.map((row: Row) => <details key={row.source_file_id + ':' + row.source_row}><summary>{row.source_file_id} Â· Row {row.source_row} Â· {row.disposition}</summary><pre>{JSON.stringify(parse(row.raw_payload), null, 2)}</pre></details>)}<button onClick={() => { const row = result.data!.issue; changeQuery({ sku: row.sku_id || null, region: row.region || null }); workspace('/demand', 'explorer'); }}>View related history</button></>}</Status>;
 }

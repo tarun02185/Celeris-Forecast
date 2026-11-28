@@ -17,6 +17,9 @@ export function navigate(url: URL, replace = false) {
 }
 export function changeQuery(values: Record<string, string | string[] | null>, replace = false) {
   const url = new URL(window.location.href);
+  if ('run_id' in values && values.run_id !== url.searchParams.get('run_id')) {
+    url.searchParams.delete('detection_id'); url.searchParams.delete('issue_id');
+  }
   for (const [key, value] of Object.entries(values)) {
     url.searchParams.delete(key);
     if (value !== null) for (const v of Array.isArray(value) ? value : [value]) url.searchParams.append(key, v);
@@ -35,6 +38,7 @@ export function workspace(path: string, tab?: string) {
 export function apiUrl(endpoint: string, params: URLSearchParams, scoped = true, extra: Record<string, string> = {}) {
   const query = new URLSearchParams();
   if (params.has('run_id')) query.set('run_id', params.get('run_id')!);
+  if ((endpoint === 'drivers' || endpoint === 'anomalies' || (endpoint.startsWith('anomalies/') && endpoint !== 'anomalies/timeline')) && params.has('detection_id')) query.set('detection_id', params.get('detection_id')!);
   if (scoped) for (const key of filters) for (const value of params.getAll(key)) query.append(key, value);
   for (const [key, value] of Object.entries(extra)) if (value) query.set(key, value);
   query.sort();
@@ -54,9 +58,12 @@ export function useApi<T = Row>(url: string | null) {
       if (!response.ok) throw new Error(typeof value.detail === 'string' ? value.detail : 'The request could not be completed. Check the selected filters.');
       const pinned = new URL(url, window.location.origin).searchParams.get('run_id');
       if (pinned && value.run_id !== pinned) throw new Error('Run mismatch. Reload this workspace.');
+      const detection = new URL(url, window.location.origin).searchParams.get('detection_id');
+      if (detection && value.detection_id !== detection) throw new Error('Evidence bundle mismatch. Reload this workspace.');
       if (!controller.signal.aborted) {
         // Cache only immutable pinned responses, never the active-run bootstrap.
-        if (pinned) { if (cache.size > 120) cache.delete(cache.keys().next().value!); cache.set(url, value); }
+        const detectionPinned = !value.detection_id || new URL(url, window.location.origin).searchParams.get('detection_id') === value.detection_id;
+        if (pinned && detectionPinned) { if (cache.size > 120) cache.delete(cache.keys().next().value!); cache.set(url, value); }
         setState({ key: url, data: value });
       }
     }).catch(error => { if (!controller.signal.aborted) setState({ key: url, error: error.message }); });

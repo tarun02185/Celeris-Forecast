@@ -1,5 +1,66 @@
 import { test, expect } from '@playwright/test';
 
+test('mix panels, seasonal support and monthly evidence use the saved run', async ({ page }) => {
+  await page.goto('/overview');
+  await expect(page.getByRole('heading', { name: 'Family mix', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^Apply region filter India\./ }).click();
+  await expect(page).toHaveURL(/region=India/);
+  await page.getByRole('link', { name: 'Demand Intelligence', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Seasonal profile', exact: true })).toBeVisible();
+  await page.getByText('Monthly index values and calendar coverage', { exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Seasonal index by calendar month' }).locator('tbody tr')).toHaveCount(12);
+  await expect(page.getByRole('list', { name: /Observation state by month/ })).toBeVisible();
+  await page.locator('.flag-month').first().click();
+  await expect(page.getByRole('heading', { name: 'Original source rows' })).toBeVisible();
+  await expect(page).toHaveURL(/region=India/);
+});
+
+test('expert findings pin evidence and preserve scope through the shared drawer', async ({ page }) => {
+  await page.goto('/evidence?tab=anomalies&region=India&detector=supply_constraint');
+  await expect(page).toHaveURL(/detection_id=/);
+  const original = new URL(page.url());
+  const table = page.getByRole('region', { name: 'Expert anomaly findings', exact: true });
+  const opener = table.getByRole('button', { name: 'supply constraint', exact: true }).first();
+  await opener.click();
+  await expect(page.getByRole('heading', { name: 'Detector evidence', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog').locator('pre')).toContainText('known_requested');
+  await page.getByRole('button', { name: 'Open Downloads', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Download full submission', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Return to selected evidence' }).click();
+  await expect(page.getByRole('heading', { name: 'Detector evidence', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
+  expect(new URL(page.url()).searchParams.get('detection_id')).toBe(original.searchParams.get('detection_id'));
+  await page.goto('/evidence?tab=anomalies&customer=nonexistent');
+  await expect(page.getByRole('heading', { name: 'No expert findings match this selection.' })).toBeVisible();
+});
+
+test('macro view shows measured indicators and support, and filters remain pinned', async ({ page }) => {
+  await page.goto('/demand?tab=drivers');
+  await expect(page).toHaveURL(/detection_id=/);
+  await expect(page.getByRole('heading', { name: 'Macro associations', exact: true })).toBeVisible();
+  const evidence = new URL(page.url()).searchParams.get('detection_id');
+  await expect(page.getByRole('region', { name: 'Macro association support and stability' })).toBeVisible();
+  await page.getByLabel('Cohort type', { exact: true }).selectOption('application');
+  await page.getByLabel('Indicator', { exact: true }).selectOption('ISM_Manufacturing_PMI');
+  await expect(page.getByRole('cell', { name: 'ISM_Manufacturing_PMI', exact: true }).first()).toBeVisible();
+  await page.getByText('Method and limitations', { exact: true }).click();
+  await expect(page.getByText(/No interpolation or hold-last/)).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('detection_id')).toBe(evidence);
+  await page.goto('/demand?tab=drivers&channel=nonexistent');
+  await expect(page.getByRole('heading', { name: 'No macro comparisons match this selection.' })).toBeVisible();
+});
+
+test('changing forecast run clears the previous evidence bundle', async ({ page }) => {
+  await page.goto('/demand?tab=drivers');
+  await expect(page).toHaveURL(/detection_id=/);
+  await page.getByText('Change run', { exact: true }).click();
+  await page.getByLabel('Saved run ID', { exact: true }).fill('20261128T063047Z_378d95e8');
+  await page.getByRole('button', { name: 'Open saved run', exact: true }).click();
+  await expect(page).not.toHaveURL(/detection_id=/);
+  await expect(page.getByRole('alert')).toContainText('No anomaly bundle');
+});
+
 test('pins one run, renders real metrics, keeps filters through tabs and history', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
