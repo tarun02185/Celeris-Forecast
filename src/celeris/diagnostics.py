@@ -77,9 +77,9 @@ def attach_cohorts(predictions, features):
     return rows.drop(columns="_merge")
 
 
-def residual_metrics(rows):
+def residual_metrics(rows, slices=SLICES):
     parts = []
-    for dimension in SLICES:
+    for dimension in slices:
         group_keys = ["model_id", "origin_month", dimension]
         metrics = aggregate_metrics(rows, group_keys)
         extras = []
@@ -105,11 +105,12 @@ def residual_metrics(rows):
     return pd.concat(parts, ignore_index=True)
 
 
-def paired_comparisons(metrics):
+def paired_comparisons(metrics, include_m1=False):
     keys = ["origin_month", "slice_dimension", "slice_value"]
     comparisons = []
     for model in sorted(set(metrics.model_id) - {"B1", "B2"}):
-        for baseline in ["B1", "B2"]:
+        baselines = ["B1", "B2"] + (["M1"] if include_m1 and model != "M1" and "M1" in set(metrics.model_id) else [])
+        for baseline in baselines:
             paired = metrics.loc[metrics.model_id.eq(model)].merge(
                 metrics.loc[metrics.model_id.eq(baseline)], on=keys, suffixes=("", "_baseline"), validate="one_to_one")
             paired["baseline_id"] = baseline
@@ -150,7 +151,7 @@ def records(frame):
     return json.loads(frame.to_json(orient="records", date_format="iso", double_precision=15))
 
 
-def diagnose_run(output, run_id=None):
+def diagnose_run(output, run_id=None, archive=None):
     source, manifest = resolve_run(output, run_id)
     artifacts = {item["artifact_kind"]: item for item in manifest["artifacts"]}
     consumed = {}
@@ -168,8 +169,29 @@ def diagnose_run(output, run_id=None):
     predictions = read("backtest_prediction")
     features = read("origin_feature")
     rows = attach_cohorts(predictions, features)
-    metrics = residual_metrics(rows)
-    comparisons = paired_comparisons(metrics)
+    context_tables = {}
+    policy = dict(POLICY)
+    slices = list(SLICES)
+    archive_hash = None
+    if archive is not None:
+        from .context import CONTEXT_POLICY, CONTEXT_SLICES, rebuild_context
+        from .ingest import read_inputs
+
+        archive_hash = file_hash(archive)
+        if archive_hash != manifest.get("archive_sha256"):
+            raise ValueError("Input archive differs from the saved run")
+        frames, _, _ = read_inputs(archive)
+        context, exposure, provenance = rebuild_context(frames, predictions, features, read("backtest_snapshot"))
+        selected = context[KEYS + CONTEXT_SLICES]
+        rows = rows.merge(selected, on=KEYS, how="left", validate="many_to_one", indicator=True)
+        if not rows._merge.eq("both").all():
+            raise ValueError("Missing origin context for saved predictions")
+        rows = rows.drop(columns="_merge")
+        slices += CONTEXT_SLICES
+        policy["context"] = CONTEXT_POLICY
+        context_tables = {"origin_context": context, "context_event_exposure": exposure, "context_snapshot": provenance}
+    metrics = residual_metrics(rows, slices)
+    comparisons = paired_comparisons(metrics, include_m1=True)
     runtime, feasibility = [], []
     if "M1" in set(predictions.model_id):
         fits = read("m1_fit")
@@ -189,7 +211,8 @@ def diagnose_run(output, run_id=None):
                 "frame_memory_bytes": fit.frame_memory_bytes, "reload_max_abs_error": fit.reload_max_abs_error})
     feasibility_status = ("no_go_current_quarterly_protocol" if any(f["status"] == "no_go_calendar_support" for f in feasibility)
                           else "requires_asof_label_audit" if feasibility else "not_assessed")
-    summary = {"source_run_id": manifest["run_id"], "policy": POLICY,
+    summary = {"source_run_id": manifest["run_id"], "policy": policy,
+        "context_status": "origin_rebuilt" if context_tables else "not_requested; supply --input for origin context",
         "pooled_metrics": records(aggregate_metrics(rows, ("model_id",))),
         "overall_metrics": records(metrics.loc[metrics.slice_dimension.eq("overall")]),
         "runtime": runtime, "pipeline_elapsed_seconds": manifest.get("elapsed_seconds"),
@@ -199,18 +222,22 @@ def diagnose_run(output, run_id=None):
             "Residuals are descriptive; quantiles are not calibrated forecast intervals.",
             "Runtime uses saved measurements; frame bytes are not peak process memory.",
             "Calendar feasibility can reject the current protocol but cannot approve implementation or quantify per-series coverage.",
-            "Disruption, lifecycle-transition and customer-change cohorts require additional origin-local evidence."]}
+            "Event and master publication/revision vintages are absent; context uses an explicit availability assumption.",
+            "Customer changes describe observed assignments, not confirmed lost accounts; gaps cannot establish a switch."]}
     diagnostic_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + uuid4().hex[:8]
     root = Path(output).resolve() / "diagnostics" / manifest["run_id"]
     stage, final = root / (".staging_" + diagnostic_id), root / diagnostic_id
     stage.mkdir(parents=True, exist_ok=False)
     metrics.to_csv(stage / "cohort_metrics.csv", index=False, lineterminator="\n")
     comparisons.to_csv(stage / "paired_comparisons.csv", index=False, lineterminator="\n")
+    for name, table in context_tables.items():
+        table.to_parquet(stage / f"{name}.parquet", index=False)
     write_json(stage / "summary.json", summary)
     bundle = {"diagnostic_id": diagnostic_id, "source_run_id": manifest["run_id"],
         "source_manifest_sha256": file_hash(source / "manifest.json"), "source_artifact_hashes": consumed,
-        "implementation_sha256": {name: file_hash(Path(__file__).with_name(name)) for name in ["diagnostics.py", "backtest.py", "storage.py"]},
-        "policy_sha256": sha256(json.dumps(POLICY, sort_keys=True).encode()).hexdigest(),
+        "source_archive_sha256": archive_hash,
+        "implementation_sha256": {p.name: file_hash(p) for p in sorted(Path(__file__).parent.glob("*.py"))},
+        "policy_sha256": sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest(),
         "artifacts": [{"relative_path": path.name, "sha256": file_hash(path)} for path in sorted(stage.iterdir())]}
     write_json(stage / "manifest.json", bundle)
     stage.rename(final)

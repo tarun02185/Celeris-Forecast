@@ -230,10 +230,27 @@ def test_pipeline_backtest_artifacts_and_filtered_accuracy_api(temporal_frames, 
             assert client.get("/api/accuracy?model_id=M1F").json()["metrics"] == []
             assert client.get("/api/forecast", params={"run_id": candidate.name}).json()["total"] == 19
             assert client.get("/api/export/submission", params={"run_id": candidate.name}).content == (path / "submission.csv").read_bytes()
-        assert diagnose_run(output, candidate.name).is_dir()
+        candidate_hashes = {p.name: file_hash(p) for p in candidate.iterdir()}
+        diagnostic = diagnose_run(output, candidate.name, archive)
+        assert diagnostic.is_dir()
+        context = pd.read_parquet(diagnostic / "origin_context.parquet")
+        assert len(context) == 38 and context.feature_cutoff.eq(context.origin_month).all()
+        metrics = pd.read_csv(diagnostic / "cohort_metrics.csv")
+        assert {"customer_change", "event_outlook", "lifecycle_stage", "seasonal_support"}.issubset(set(metrics.slice_dimension))
+        comparisons = pd.read_csv(diagnostic / "paired_comparisons.csv")
+        assert set(comparisons.loc[comparisons.model_id.eq("M1F"), "baseline_id"]) == {"B1", "B2", "M1"}
+        manifest = json.loads((diagnostic / "manifest.json").read_text())
+        assert manifest["source_archive_sha256"] == file_hash(archive)
+        for artifact in manifest["artifacts"]:
+            assert file_hash(diagnostic / artifact["relative_path"]) == artifact["sha256"]
+        assert candidate_hashes == {p.name: file_hash(p) for p in candidate.iterdir()}
+        assert original_hashes == {p.name: file_hash(p) for p in path.iterdir()}
+        assert (output / "active_run.json").read_bytes() == pointer
         with pytest.raises(ValueError, match="original M1"):
             benchmark_features(archive, output, candidate.name)
         bad_archive = tmp_path / "changed.zip"
         bad_archive.write_bytes(archive.read_bytes() + b"changed")
+        with pytest.raises(ValueError, match="archive differs"):
+            diagnose_run(output, candidate.name, bad_archive)
         with pytest.raises(ValueError, match="archive differs"):
             benchmark_features(bad_archive, output, path.name)

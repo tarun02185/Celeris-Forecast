@@ -21,6 +21,7 @@ def main():
     diagnose = sub.add_parser("diagnose", help="Inspect saved development residuals without refitting or activating a run")
     diagnose.add_argument("--output", type=Path, default=Path("outputs"))
     diagnose.add_argument("--run-id")
+    diagnose.add_argument("--input", type=Path, help="Matching source archive to rebuild seasonal, customer, lifecycle and event cohorts")
     feature_benchmark = sub.add_parser("feature-benchmark", help="Compare M1F using an immutable M1 run; do not activate")
     feature_benchmark.add_argument("--input", type=Path, required=True)
     feature_benchmark.add_argument("--output", type=Path, default=Path("outputs"))
@@ -45,7 +46,7 @@ def main():
         print(json.dumps(validate_run(args.output, args.run_id), indent=2))
     elif args.command == "diagnose":
         from .diagnostics import diagnose_run
-        print(json.dumps({"diagnostics_path": str(diagnose_run(args.output, args.run_id))}, indent=2))
+        print(json.dumps({"diagnostics_path": str(diagnose_run(args.output, args.run_id, args.input))}, indent=2))
     elif args.command == "feature-benchmark":
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .feature_benchmark import benchmark_features
