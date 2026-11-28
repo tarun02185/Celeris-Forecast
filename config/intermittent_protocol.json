@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "model_id": "M2",
+  "method": "TSB",
+  "alpha_size": 0.1,
+  "alpha_probability": 0.1,
+  "lookback_months": 24,
+  "minimum_contiguous_months": 12,
+  "minimum_positive_months": 2,
+  "maximum_age_months": 1,
+  "initialization": "first positive size; probability = 1 / months through first positive; update subsequent months",
+  "eligibility": "contiguous suffix of eligible measured active months; at least one observed zero; no filling gaps",
+  "fallback": "B1 for unsupported series; lifecycle zeros take precedence",
+  "forecast": "constant origin probability times positive size over all 19 horizons; no synthetic zero updates",
+  "development_origins": ["2022-12", "2023-08"],
+  "evaluation": "exact saved keys, labels and masks; pooled, origin, horizon and supported cohort comparisons against every inherited model",
+  "selection": "fixed single candidate, no search, no automatic promotion, no final refit; retain regardless of result",
+  "locked_evaluation": "prohibited; April 2025 through October 2026 remains locked",
+  "reference": "https://nixtlaverse.nixtla.io/statsforecast/docs/models/tsb.html"
+}
