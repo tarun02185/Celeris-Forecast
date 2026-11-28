@@ -1,0 +1,10 @@
+{
+  "history_start": "2019-01",
+  "cutoff_month": "2026-10",
+  "forecast_end": "2028-05",
+  "expected_test_rows": 58219,
+  "seed": 42,
+  "baseline": "B1",
+  "device": "CPU",
+  "experiment_enabled": false
+}

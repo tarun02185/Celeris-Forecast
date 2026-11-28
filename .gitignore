@@ -1,0 +1,12 @@
+.venv/
+.tools/
+.uv-cache/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+outputs/
+node_modules/
+dist/
+docs/
+*.zip
+*.pdf

@@ -1,0 +1,116 @@
+# Celeris Precision Control Tower
+
+Local, auditable demand forecasting for the supplied MKS dataset. The product specification is in [docs](docs/06-Implementation-Plan.md).
+
+The backend provides an audited Python pipeline, two provisional baselines, origin-local development backtests, estimated price/revenue schedules, immutable Parquet/DuckDB artifacts and a read-only FastAPI service. It produces the complete **58,219-row submission**. The React control tower and stronger forecasting models remain under development.
+
+## Run locally
+
+Python 3.12 and uv are required. From the repository directory in PowerShell:
+
+```powershell
+uv sync --frozen
+uv run celeris pipeline --input 'student_data (6)ee1afb6.zip'
+# Include both frozen development backtests:
+uv run celeris pipeline --input 'student_data (6)ee1afb6.zip' --backtest
+uv run celeris validate
+uv run celeris serve --port 8000
+```
+
+The API binds to loopback. Open [API documentation](http://127.0.0.1:8000/docs) or [health](http://127.0.0.1:8000/api/health). A React interface is not implemented yet.
+
+This workspace already has an isolated `.venv` and a local uv bootstrap in `.tools/bin/uv.exe`. Without putting uv on PATH:
+
+```powershell
+& ./.tools/bin/uv.exe sync --frozen --python C:/Users/tarun/anaconda3/python.exe --cache-dir .uv-cache
+& ./.venv/Scripts/python.exe -m celeris.cli pipeline --input 'student_data (6)ee1afb6.zip'
+& ./.venv/Scripts/python.exe -m celeris.cli validate
+& ./.venv/Scripts/python.exe -m celeris.cli serve --port 8000
+& ./.venv/Scripts/python.exe -m pytest -q
+```
+
+The Anaconda interpreter supplies Python 3.12.7; project packages live in `.venv`. Its base packages were not modified. The baseline estimators and original CatBoost reference run on CPU. GPU environment setup and benchmarking remain deferred. Dependencies are pinned in `uv.lock`.
+
+## Implemented behavior
+
+- Read all seven CSV members directly from the ZIP, without extraction or source modifications. Preserve original strings, source ordinals, hashes, field profiles and raw payloads. In particular, `NA` is a North America alias, not a pandas null token.
+- Resolve Record_ID by latest load. Quarantine conflicting latest ties or invalid timestamps; never arbitrarily sum monthly collisions.
+- Normalize explicit date formats and known aliases. A transposed future year can be repaired only when Year/Month and a following-month load corroborate it. Missing regions can reuse agreeing prior versions of the same commercial record. Remaining unsupported keys stay quarantined. Reconcile the PMP-004 master conflict using family and transaction evidence. Keep raw values and field-level correction records.
+- Keep observed zeros, absent calendar rows, missing targets and inactive lifecycle periods distinct. No fuzzy customer mapping, guessed missing regions or automatic negative-to-positive conversion.
+- Compare quantities, revenue and cross-region prices. Repair prices only when a majority across at least three regions is independently corroborated by revenue/quantity; reconstruct missing quantities only from revenue and corroborated prices. Negative quantities remain unresolved. Other financial mismatches exclude shipment proxies; known inventory requests remain independently available.
+- Validate stockout conservation; use requested units without adding carried backlog. Mask unverified next-month backlog and supply-event shipment targets. Preserve event day overlap and customer/region conjunctions.
+- Preserve macro uncertainty. Conflicting monthly values use a labelled provisional median; suspicious scales and missing fields remain unknown. No full-history interpolation.
+- Compute B1 seasonal naive and B2 trailing 12-calendar-month mean. Forecast all 19 horizons from origin history, with predecessor/comparable fallbacks and launch/EOL masks. B1 is a preselected provisional default, not a backtest winner.
+- Build a SKU-month price schedule from observed regional consensus; apply supplied annual price changes and temporary surcharge expiry. Predecessor/comparable launch estimates carry explicit assumptions and lower confidence. Forecast revenue is estimated sales value, separate from booked historical revenue; unknown prices remain null.
+- Preserve test order, round half up to non-negative integers, and validate the exact four-column submission. Analytical totals use the continuous point forecast; exported integer totals are separate. No uncalibrated uncertainty bands are exposed.
+- With `--backtest`, rebuild December 2022 and August 2023 snapshots from original loads available strictly before the following month. Freeze commercial identities at each origin, evaluate all 19 horizons, and report WAPE/MAE/bias and coverage. Save calendar-window features, source-prefix hashes and availability policies. Both baselines share scoring labels; no automatic champion promotion occurs.
+- With `--model-backtest`, also train the original pooled direct-horizon CatBoost M1 on quarterly origin snapshots and eligible labels available at each fit cutoff. Save nested training rows, source provenance, feature dictionary, coverage and serialized models. B1 remains the submission model.
+- Stage each run, verify persisted artifacts, then atomically update `outputs/active_run.json`. Failed runs retain their failure metadata and cannot replace a valid active run.
+
+## Outputs and API
+
+`outputs/active_run.json` identifies the current `outputs/runs/<run_id>/` directory. It contains `submission.csv`, both baseline forecasts, canonical observations, raw/source records, correction and issue ledgers, reference tables, a quality report, input profiles, model provenance, DuckDB catalog and a hash manifest. Generated data and environments are excluded from version control.
+
+`celeris validate` rechecks artifact hashes, exact submission coverage/order and lifecycle constraints. `manifest.json` records the input/configuration/code hashes, interpreter, tested package versions, model status and known limitations.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `/api/health`, `/api/run` | Readiness and current run manifest |
+| `/api/filters` | Available commercial filter values |
+| `/api/overview` | Historical shipments/revenue, known requests and provisional forecast totals |
+| `/api/history`, `/api/forecast` | Paginated rows with family, SKU, region, channel and customer filters |
+| `/api/accuracy`, `/api/backtests` | Filtered development metrics and prediction evidence; 409 if this run has no backtests |
+| `/api/prices` | Shared SKU-month prices, basis, confidence and assumptions |
+| `/api/quality` | Full-run quality and disposition counts |
+| `/api/issues`, `/api/evidence/{issue_id}` | Scoped issue register and original source evidence |
+| `/api/downloads`, `/api/export/{kind}` | Allowlisted, hash-checked full-run artifacts |
+
+Pass `run_id` to pin a request. Filters are `family`, `sku`, `region`, `channel`, `customer`; row endpoints also accept `limit` (maximum 1,000) and `offset`. Filter values are bound SQL parameters. All downloads currently have explicit `full_run` scope; official submission always ignores filters. The quality summary is also explicitly full-run. Filtered analytical exports and filtered quality summaries remain follow-up work.
+
+Accuracy accepts `group_by=overall|horizon|family|region|actual_basis`, `model_id=B1|B2|M1` and `origin=YYYY-MM`. M1 returns no rows for runs without its benchmark. WAPE/bias are fractions (`0.10` means 10%); positive bias is overforecast. Zero actual-demand denominators return null. Filtered metrics recompute additive error and actual totals instead of averaging percentages. Overview revenue totals remain null if any selected nonzero-demand row is unpriced.
+
+## Backtest knowledge boundaries
+
+Each development snapshot uses only sales loads available by its origin. This intentionally leaves the origin month's just-ended sales unavailable if their loads arrive next month. Later revisions cannot overwrite earlier snapshots. The evaluation population consists of commercial relationships already observed at origin; newly observed relationships are reported as uncovered truth, rather than silently supplying future customer identities.
+
+Inventory lacks publication timestamps, so availability on the first day of the next month is an explicit assumption. Master metadata is the supplied static reference; events are restricted to events that have started by the origin, but their publication/revision vintages are unknown. These limits are recorded in every backtest, so this is not claimed as a fully reconstructed production-vintage replay. B1/B2 consume no future macro or event covariates.
+
+Evaluation truth is rebuilt through March 2025 with revisions loaded before May 2025; April 2025 onward delivery-month labels are excluded. The two development windows overlap and their pooled errors are not independent trials. The March 2025 locked origin is rejected by this development evaluator. It has not been evaluated.
+
+## Validation and next work
+
+### Original M1 development benchmark
+
+```powershell
+& ./.tools/bin/uv.exe sync --frozen --python ./.venv/Scripts/python.exe --cache-dir .uv-cache
+& ./.venv/Scripts/python.exe -m celeris.cli pipeline --input 'student_data (6)ee1afb6.zip' --model-backtest
+& ./.venv/Scripts/python.exe -m celeris.cli validate
+```
+
+This explicitly requested modelling stage trains CPU CatBoost with MAE, depth 6, at most 300 iterations, seed 42 and four threads. `model_iterations` (1–600), `model_depth` (2–8) and `model_threads` (1–16) can be set in the pipeline JSON; small iteration budgets are useful for smoke tests. There is no automatic search or promotion.
+
+Training origins are calendar quarter ends, starting after three calendar months of eligible history. Every example uses features reconstructed at its own origin and labels reconstructed at its fit cutoff. Missing labels are excluded; observed zeros remain; trusted request and shipment-proxy labels receive unit weight. The explicit feature allowlist includes historical lags, rolling/intermittency summaries, commercial identities, calendar and supplied static lifecycle metadata. Future actuals, price and macro paths are not features in this first M1 version.
+
+For each outer origin, an inner origin six months earlier supplies a temporal validation window. The selector's training labels and cleaning are rebuilt at that inner cutoff; validation uses only later labels already available at the outer cutoff. [CatBoost early stopping](https://catboost.ai/docs/en/concepts/python-reference_catboostregressor_fit) chooses the tree count there, then M1 is refitted at the outer cutoff. Evaluation labels never enter the iteration selection. All 19 horizons must have refit training support; otherwise that fold explicitly falls back to B1. Series with fewer than three eligible observations in the trailing year also use B1. All predictions obey the common lifecycle masks and nonnegative guard.
+
+Artifacts include `m1_fit.parquet`, `m1_summary.json`, `m1_feature_dictionary.json`, `training_snapshot.parquet`, `training_coverage.parquet`, each fold's `m1_YYYY_MM_refit/inner_fit/inner_validation.parquet`, and `m1_YYYY-MM.cbm`. They retain the exact example populations, input hashes, resolved parameters, timings, frame memory and save/reload prediction checks. Frame memory is not peak process RAM. Original B1/B2 rows and score masks are preserved in the combined backtest artifacts. The experiment gate stays closed; the locked evaluation and final M1 refit remain later work.
+
+Tests cover duplicate resolution, missing-versus-zero semantics, corroborated repairs, price projection, backlog handling, event scopes, temporal load cutoffs, post-origin/locked-label perturbations, cold starts/lifecycle limits, metric denominators, submission contracts, API filtering/export behavior, deterministic reruns and failure-safe activation.
+
+### Saved-run residual and cohort diagnostics
+
+```powershell
+& ./.venv/Scripts/python.exe -m celeris.cli diagnose
+# Pin an immutable benchmark instead of following the active run:
+& ./.venv/Scripts/python.exe -m celeris.cli diagnose --run-id 20261128T054046Z_bb7e304e
+```
+
+This command reads hash-verified development artifacts without training, changing submissions or activating a run. Each invocation creates a separate `outputs/diagnostics/<source_run_id>/<diagnostic_id>/` bundle containing `summary.json`, `cohort_metrics.csv`, `paired_comparisons.csv` and a manifest with source, implementation and output hashes. Baseline-only backtest runs are supported; a run without backtests is rejected. These derived bundles are local analysis artifacts and are not yet in the API download catalog.
+
+Diagnostics reject unequal model populations, differing labels/masks, duplicate keys, invalid forecasts, estimated scoring truth and locked-period targets. Shared slices include each horizon, horizon bands 1–6/7–12/13–19, family, region, label basis and origin-only demand/history cohorts. Demand patterns use eligible observations in the trailing 12 calendar months: fewer than three known months is short history; otherwise no positive observations is observed-all-zero, a mixture of zeros and positives is observed-intermittent, and all positive observations is observed-regular. These describe the available history; absent months are never converted to zero. History coverage is reported separately. A supported cohort requires at least 100 scored labels and 10 series. Cohort definitions are descriptive and do not select a model.
+
+Metrics retain additive error totals, signed residual quantiles, fallback/lifecycle/clipping counts and matched M1 differences against both baselines. WAPE and bias are fractions; undefined zero-demand ratios stay null. Fallback and clipping shares use all predicted rows, while errors use only eligible labels. Inactive lifecycle rows are counted separately from fallbacks. Residual quantiles are not forecast intervals. Runtime reproduces saved fit/fold measurements and frame memory, not a new timing or peak-memory benchmark.
+
+For M1 runs, the report also computes an optimistic calendar bound for the proposed full-19-month E2 experiment at both outer and inner cutoffs. It assumes complete auxiliary labels and zero publication delay, requires four earlier mature auxiliary origins before an OOF origin, and counts residual-label origin support at every horizon. Passing this bound only requests a later as-of label audit. The current quarterly protocol fails: December 2022 has no horizon-19 OOF residual support, and both inner fits also have none. The experiment remains off; monthly sampling or shorter auxiliary windows would require a separately declared review.
+
+See [implementation status](docs/07-Implementation-Status.md) for evidence and outstanding work. Next modelling work expands origin-local features and macro knowledge policies, addressing the measured bias and cohort regressions. The current quarterly distribution-shift protocol has a documented calendar-support no-go and remains disabled. The four React workspaces, advanced detectors, calibrated uncertainty, scenarios and procurement remain in the committed final scope.

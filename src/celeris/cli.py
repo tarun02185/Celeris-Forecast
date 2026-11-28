@@ -1,0 +1,52 @@
+import argparse
+import json
+import logging
+from pathlib import Path
+
+from .contracts import PipelineConfig
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="celeris")
+    sub = parser.add_subparsers(dest="command", required=True)
+    pipeline = sub.add_parser("pipeline", help="Create and activate an immutable provisional baseline run")
+    pipeline.add_argument("--input", type=Path, required=True)
+    pipeline.add_argument("--config", type=Path, default=Path("config/pipeline.json"))
+    pipeline.add_argument("--output", type=Path, default=Path("outputs"))
+    pipeline.add_argument("--backtest", action="store_true", help="Evaluate both baselines at the two frozen development origins")
+    pipeline.add_argument("--model-backtest", action="store_true", help="Benchmark nested CPU CatBoost M1 alongside B1/B2; preserve baseline submission")
+    validate = sub.add_parser("validate", help="Check active run hashes and submission keys")
+    validate.add_argument("--output", type=Path, default=Path("outputs"))
+    validate.add_argument("--run-id")
+    diagnose = sub.add_parser("diagnose", help="Inspect saved development residuals without refitting or activating a run")
+    diagnose.add_argument("--output", type=Path, default=Path("outputs"))
+    diagnose.add_argument("--run-id")
+    serve = sub.add_parser("serve", help="Start the read-only local API")
+    serve.add_argument("--output", type=Path, default=Path("outputs"))
+    serve.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    if args.command == "pipeline":
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        from .pipeline import run_pipeline
+        config = PipelineConfig.model_validate_json(args.config.read_text(encoding="utf-8"))
+        if args.backtest:
+            config = config.model_copy(update={"evaluate_baselines": True})
+        if args.model_backtest:
+            config = config.model_copy(update={"evaluate_baselines": True, "evaluate_m1": True})
+        path, report = run_pipeline(args.input, args.output, config)
+        print(json.dumps({"run_path": str(path), "forecast_rows": report["forecast_rows"],
+                          "eligible_targets": report["eligible_targets"]}, indent=2))
+    elif args.command == "validate":
+        from .pipeline import validate_run
+        print(json.dumps(validate_run(args.output, args.run_id), indent=2))
+    elif args.command == "diagnose":
+        from .diagnostics import diagnose_run
+        print(json.dumps({"diagnostics_path": str(diagnose_run(args.output, args.run_id))}, indent=2))
+    else:
+        import uvicorn
+        from .api import create_app
+        uvicorn.run(create_app(args.output), host="127.0.0.1", port=args.port)
+
+
+if __name__ == "__main__":
+    main()
