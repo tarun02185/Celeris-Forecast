@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from .detectors import detection_manifest, driver_tables
 from .driver_analysis import macro_associations
+from .exceptions import POLICY as EXCEPTION_POLICY, base_exceptions, rank_exceptions, signal_items
 from .launch import resolve_launch_audit
 from .stockouts import filter_stockouts, load_stockouts, stockout_summary, stockout_timeline
 from .storage import file_hash, read_catalog, resolve_run
@@ -487,6 +488,37 @@ def create_app(output=Path("outputs"), ui_directory=None):
             members = scope_frame(pd.read_parquet(bundle / "anomaly_scope.parquet"), filters)
             register = register.loc[register.anomaly_id.isin(members.anomaly_id)]
         return register
+
+    @app.get("/api/exceptions")
+    def exceptions(selected: Run, filters: Scope, detection_id: str | None = None,
+                   category: Literal["lifecycle", "supply", "data_quality", "signal"] | None = None,
+                   severity: Literal["high", "review", "info"] | None = None,
+                   sort: Literal["priority", "newest", "impact"] = "priority",
+                   impact_unit: Literal["supplied_lost_units", "backordered_units"] | None = None,
+                   limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0)):
+        if sort == "impact" and not impact_unit:
+            raise HTTPException(422, "Impact sorting requires one explicit comparable unit")
+        source, manifest = selected
+        try:
+            rows, sources = base_exceptions(source, manifest, filters)
+            candidate = detection_manifest(output, manifest["run_id"], detection_id)
+        except ValueError as error:
+            raise HTTPException(422 if str(error).startswith("Invalid detection") else 409, str(error))
+        resolved_detection = None
+        if candidate is not None or detection_id is not None:
+            bundle, info = require_detection(selected, detection_id)
+            rows += signal_items(scoped_register(bundle, filters))
+            resolved_detection = info["detection_id"]
+            sources["signal"] = {"status": "available", "detection_id": resolved_detection}
+        else:
+            sources["signal"] = {"status": "unavailable", "reason": "No saved detector bundle; generate one with celeris detect."}
+        ranked, counts, scope_total = rank_exceptions(rows, category, severity, sort, impact_unit)
+        return {"run_id": manifest["run_id"], "detection_id": resolved_detection,
+            "cacheable": resolved_detection is not None, "rows": json.loads(ranked.iloc[offset:offset + limit].to_json(orient="records", date_format="iso")),
+            "total": len(ranked), "scope_total": scope_total, "counts": json.loads(counts.to_json(orient="records")),
+            "sources": sources, "policy": EXCEPTION_POLICY, "history_end": "2025-03",
+            "sort": sort, "impact_unit": impact_unit if sort == "impact" else None,
+            "scope": "Lifecycle uses matching forecast test assignments; supply and quality use the same historical month; signals use matching assignments in the finding window. Counts precede category, severity and impact filters."}
 
     @app.get("/api/anomalies")
     def anomaly_register(selected: Run, filters: Scope, detector: str | None = None,

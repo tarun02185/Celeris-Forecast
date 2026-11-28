@@ -1,5 +1,64 @@
 import { test, expect } from '@playwright/test';
 
+test('planner exceptions rank comparable supply amounts and preserve evidence context', async ({ page }) => {
+  await page.goto('/overview?panel=exceptions&region=India&exception_category=supply&exception_sort=supplied_lost_units');
+  await expect(page).toHaveURL(/detection_id=/);
+  const table = page.getByRole('table', { name: 'Planner exception worklist' });
+  await expect(table).toBeVisible();
+  await expect(table.locator('tbody tr')).toHaveCount(20);
+  await expect(table).toContainText('supplied lost units');
+  const pinned = new URL(page.url()).searchParams.get('detection_id');
+  await page.getByRole('button', { name: 'Next exception page', exact: true }).click();
+  await expect(page).toHaveURL(/page=1/);
+  const opener = table.getByRole('button', { name: 'Open evidence', exact: true }).first();
+  await opener.click();
+  await expect(page.getByRole('heading', { name: 'Stockout balance evidence', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Open Downloads', exact: true }).click();
+  await page.getByRole('button', { name: 'Return to selected evidence', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Stockout balance evidence', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
+  expect(new URL(page.url()).searchParams.get('page')).toBe('1');
+  expect(new URL(page.url()).searchParams.get('detection_id')).toBe(pinned);
+  await page.getByLabel('Rank exceptions').selectOption('backordered_units');
+  await expect(page).not.toHaveURL(/page=/);
+  await expect(table).toContainText('backordered units');
+  await page.getByRole('button', { name: 'Collapse exceptions', exact: true }).click();
+  await expect(table.locator('tbody tr')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Expand exceptions', exact: true }).click();
+  await expect(page.getByLabel('Rank exceptions')).toHaveValue('backordered_units');
+});
+
+test('planner lifecycle navigation and partial sources retain scope', async ({ page }) => {
+  await page.goto('/overview?panel=exceptions&sku=PMP-020&region=India&exception_category=lifecycle');
+  const table = page.getByRole('table', { name: 'Planner exception worklist' });
+  await expect(table).toContainText('Jun 2027');
+  await table.getByRole('button', { name: 'View lifecycle', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Launch and end-of-life timeline', exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('sku')).toBe('PMP-020');
+  await page.goBack();
+  await expect(page.getByLabel('Exception category')).toHaveValue('lifecycle');
+  await page.getByText('Change run', { exact: true }).click();
+  await page.getByLabel('Saved run ID').fill('20261128T063047Z_378d95e8');
+  await page.getByRole('button', { name: 'Open saved run', exact: true }).click();
+  await expect(page).not.toHaveURL(/detection_id=/);
+  await expect(page.getByText('signal unavailable:', { exact: false })).toBeVisible();
+  await expect(table).toContainText('PMP-020');
+});
+
+test('planner mobile filters and empty worklists remain usable', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/overview?panel=exceptions&exception_category=lifecycle');
+  await expect(page.getByRole('table', { name: 'Planner exception worklist' })).toBeVisible();
+  await page.getByRole('heading', { name: 'Planner exceptions', exact: true }).scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: '../outputs/ui-planner-mobile.png', fullPage: true });
+  await page.goto('/overview?panel=exceptions&customer=No-such-customer');
+  await expect(page.getByRole('heading', { name: 'No planner exceptions match this selection.' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test('stockouts show scoped supplied balances and original inventory evidence', async ({ page }) => {
   await page.goto('/demand?tab=stockouts&region=India');
   await expect(page.getByRole('heading', { name: 'Requested demand and supply balance', exact: true })).toBeVisible();

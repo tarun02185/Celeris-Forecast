@@ -38,7 +38,7 @@ export function workspace(path: string, tab?: string) {
 export function apiUrl(endpoint: string, params: URLSearchParams, scoped = true, extra: Record<string, string> = {}) {
   const query = new URLSearchParams();
   if (params.has('run_id')) query.set('run_id', params.get('run_id')!);
-  if ((endpoint === 'drivers' || endpoint === 'anomalies' || (endpoint.startsWith('anomalies/') && endpoint !== 'anomalies/timeline')) && params.has('detection_id')) query.set('detection_id', params.get('detection_id')!);
+  if ((endpoint === 'exceptions' || endpoint === 'drivers' || endpoint === 'anomalies' || (endpoint.startsWith('anomalies/') && endpoint !== 'anomalies/timeline')) && params.has('detection_id')) query.set('detection_id', params.get('detection_id')!);
   if (endpoint.startsWith('launch-support') && params.has('launch_audit_id')) query.set('launch_audit_id', params.get('launch_audit_id')!);
   if (scoped) for (const key of filters) for (const value of params.getAll(key)) query.append(key, value);
   for (const [key, value] of Object.entries(extra)) if (value) query.set(key, value);
@@ -67,7 +67,7 @@ export function useApi<T = Row>(url: string | null) {
         // Cache only immutable pinned responses, never the active-run bootstrap.
         const detectionPinned = !value.detection_id || new URL(url, window.location.origin).searchParams.get('detection_id') === value.detection_id;
         const launchPinned = !value.launch_audit_id || launchAudit === value.launch_audit_id;
-        if (pinned && detectionPinned && launchPinned) { if (cache.size > 120) cache.delete(cache.keys().next().value!); cache.set(url, value); }
+        if (pinned && detectionPinned && launchPinned && value.cacheable !== false) { if (cache.size > 120) cache.delete(cache.keys().next().value!); cache.set(url, value); }
         setState({ key: url, data: value });
       }
     }).catch(error => { if (!controller.signal.aborted) setState({ key: url, error: error.message }); });
