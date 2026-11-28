@@ -57,6 +57,9 @@ def main():
     intervals.add_argument("--run-id")
     intervals.add_argument("--bank-id", required=True)
     intervals.add_argument("--protocol", type=Path, default=Path("config/interval_protocol.json"))
+    events = sub.add_parser('event-calendar', help='Save scoped forecast event availability without fitting or applying effects')
+    events.add_argument('--output', type=Path, default=Path('outputs'))
+    events.add_argument('--run-id')
     serve = sub.add_parser("serve", help="Start local analytics and isolated planning jobs")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
@@ -108,6 +111,9 @@ def main():
     elif args.command == "interval-benchmark":
         from .intervals import benchmark_intervals
         print(json.dumps({"comparison_path": str(benchmark_intervals(args.output, args.bank_id, args.run_id, args.protocol))}, indent=2))
+    elif args.command == 'event-calendar':
+        from .event_calendar import build_event_calendar
+        print(json.dumps({'event_calendar_path': str(build_event_calendar(args.output, args.run_id))}, indent=2))
     else:
         import uvicorn
         from .api import create_app

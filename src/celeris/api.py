@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from .detectors import detection_manifest, driver_tables
 from .driver_analysis import macro_associations
+from .event_calendar import POLICY as EVENT_POLICY, calendar_selection, event_calendar_package, resolve_event_calendar
 from .exceptions import POLICY as EXCEPTION_POLICY, base_exceptions, rank_exceptions, signal_items
 from .exports import EXPORT_KINDS, analytical_frame, export_package
 from .launch import resolve_launch_audit
@@ -182,6 +183,38 @@ def create_app(output=Path("outputs"), ui_directory=None):
                 'X-Celeris-Run': job['base_run_id'], 'X-Export-Scope': 'frozen_scenario'})
         except (ValueError, FileNotFoundError) as error:
             raise scenario_error(error)
+
+    def require_event_calendar(selected, identifier):
+        try:
+            return resolve_event_calendar(output, *selected, identifier)
+        except FileNotFoundError as error:
+            raise HTTPException(404, str(error))
+        except (ValueError, KeyError, json.JSONDecodeError) as error:
+            raise HTTPException(409, str(error))
+
+    @app.get('/api/event-calendar')
+    def event_calendar(selected: Run, filters: Scope, event_calendar_id: str | None = None,
+                       population: Literal['forecast', '2022-12', '2023-08'] = 'forecast',
+                       limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0)):
+        try:
+            bundle, info = require_event_calendar(selected, event_calendar_id)
+        except HTTPException as error:
+            if error.status_code == 404 and event_calendar_id is None:
+                return {'run_id': selected[1]['run_id'], 'available': False, 'cacheable': False, 'reason': error.detail}
+            raise
+        rows, _, summary = calendar_selection(bundle, filters, population)
+        return {'run_id': info['source_run_id'], 'event_calendar_id': info['event_calendar_id'], 'available': True,
+            'population': population, 'total': len(rows), 'rows': json.loads(rows.iloc[offset:offset + limit].to_json(orient='records', date_format='iso')),
+            'summary': summary, 'policy': EVENT_POLICY, 'manifest_sha256': file_hash(bundle / 'manifest.json'),
+            'effect_status': 'not_fitted_or_applied'}
+
+    @app.get('/api/event-calendar/export')
+    def export_event_calendar(selected: Run, filters: Scope, event_calendar_id: str,
+                              population: Literal['forecast', '2022-12', '2023-08'] = 'forecast'):
+        bundle, info = require_event_calendar(selected, event_calendar_id)
+        return Response(event_calendar_package(bundle, info, filters, population), media_type='application/zip',
+            headers={'Content-Disposition': f'attachment; filename="event_calendar_{event_calendar_id}_{population}.zip"',
+                     'X-Export-Scope': 'current_filters'})
 
     @app.get('/api/procurement/options')
     def procurement_inputs(selected: Run, filters: Scope):
