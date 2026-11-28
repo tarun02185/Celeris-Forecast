@@ -130,4 +130,15 @@ Each of the eight macro indicators contributes exact origin-minus-1 and origin-m
 
 The derived run preserves B1/B2/M1 prediction values and model files, rekeys inherited Parquet run IDs, and regenerates its catalog and combined backtests. It saves M1F models, all enriched training and prediction inputs, resolved fit settings, reload checks, source-example hashes, macro-prefix provenance, the feature dictionary, cohort metrics and `m1f_comparisons.csv` against B1/B2/M1. `m1f_summary.json` contains runtime and comparison evidence. The derived run's elapsed time measures only this comparison; the inherited baseline pipeline was not rerun. Macro associations are not causal effects, and joint-feature results cannot establish which indicator helped without ablations.
 
+The full-data comparison completed on 28 November 2026 as run `20261128T063047Z_378d95e8`, derived from `20261128T054046Z_bb7e304e`:
+
+| Development origin | Scored rows per model | B2 WAPE | M1 WAPE | M1F WAPE | M1F bias |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| December 2022 | 43,132 | 36.01% | 35.00% | 35.28% | −15.32% |
+| August 2023 | 44,315 | 33.29% | 33.59% | 33.20% | −12.30% |
+
+M1F's pooled WAPE is 34.20%, versus M1's 34.27% (0.18% relative improvement), but pooled bias worsens from −13.07% to −13.75% and the early fold deteriorates. This is mixed evidence; M1F is retained as a candidate without promotion. These overlapping development folds are not independent trials. The active B1 forecast remains unchanged.
+
+The comparison took 238.64 seconds, including 74.92 seconds for the two selector-plus-refit stages, which selected 93 and 72 iterations. This timing reuses saved M1 examples and does not include rebuilding the original pipeline. Both original M1 inference checks and both M1F save/reload checks had zero maximum prediction difference. All 59 derived artifacts and the 58,219-row submission passed validation. Original B1/B2/M1 predictions and submission bytes were preserved; pinned API checks returned both M1F folds, all 38 horizon slices, empty-filter results and the identical submission download. All 45 tests pass, with two dependency deprecation warnings.
+
 The local `docs/07-Implementation-Status.md` tracks detailed implementation progress. The current quarterly distribution-shift protocol has a calendar-support no-go and remains disabled. The four React workspaces, advanced detectors, calibrated uncertainty, scenarios and procurement remain in the committed final scope.
