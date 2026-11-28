@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 import pandas as pd
 from pydantic import BaseModel
@@ -12,9 +12,10 @@ from pydantic import BaseModel
 from .detectors import detection_manifest, driver_tables
 from .driver_analysis import macro_associations
 from .exceptions import POLICY as EXCEPTION_POLICY, base_exceptions, rank_exceptions, signal_items
+from .exports import EXPORT_KINDS, analytical_frame, export_package
 from .launch import resolve_launch_audit
 from .stockouts import filter_stockouts, load_stockouts, stockout_summary, stockout_timeline
-from .storage import file_hash, read_catalog, resolve_run
+from .storage import file_hash, read_catalog, resolve_run, validate_artifacts
 
 
 class Filters(BaseModel):
@@ -583,9 +584,58 @@ def create_app(output=Path("outputs"), ui_directory=None):
         _, manifest = selected
         return {"run_id": manifest["run_id"], "scope": "full_run", "artifacts": manifest["artifacts"]}
 
+    def prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by):
+        if kind not in EXPORT_KINDS:
+            raise HTTPException(404, "Unknown analytical export")
+        source, manifest = selected
+        detection, view = None, {}
+        try:
+            if kind == "expert_anomalies":
+                bundle, info = require_detection(selected, detection_id)
+                validate_artifacts(source, {"artifacts": [a for a in manifest["artifacts"] if a["artifact_kind"] in info["source_artifact_hashes"]]})
+                rows = scoped_register(bundle, filters)
+                rows = rows.loc[rows.month.le("2025-03-01") & rows.window_end.le("2025-03-01")]
+                if detector:
+                    rows = rows.loc[rows.detector.eq(detector)]
+                    view["detector"] = detector
+                if classification:
+                    rows = rows.loc[rows.classification.eq(classification)]
+                    view["classification"] = classification
+                rows = rows.sort_values("anomaly_id")
+                consumed = info["source_artifact_hashes"]
+                detection = {"detection_id": info["detection_id"], "manifest_sha256": file_hash(bundle / "manifest.json"),
+                             "artifact_hashes": {a["relative_path"]: a["sha256"] for a in info["artifacts"]}}
+            else:
+                rows, consumed = analytical_frame(kind, source, manifest, filters, model_id, origin, group_by)
+                if kind in {"backtest_predictions", "metrics"}:
+                    view = {k: v for k, v in {"model_id": model_id, "origin": origin}.items() if v}
+                if kind == "metrics":
+                    view["group_by"] = group_by
+            return export_package(kind, rows, source, manifest, filters, view, consumed, detection)
+        except ValueError as error:
+            raise HTTPException(409, str(error))
+
+    @app.get("/api/export-preview/{kind}")
+    def export_preview(kind: str, selected: Run, filters: Scope, model_id: str | None = None,
+                       origin: Literal["2022-12", "2023-08"] | None = None, detector: str | None = None,
+                       classification: Literal["error", "real_event", "uncertain"] | None = None, detection_id: str | None = None,
+                       group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall"):
+        metadata, _ = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by)
+        return metadata
+
     @app.get("/api/export/{kind}")
-    def export(kind: str, selected: Run):
+    def export(kind: str, selected: Run, filters: Scope, scope: Literal["full_run", "current_filters"] = "full_run",
+               model_id: str | None = None, origin: Literal["2022-12", "2023-08"] | None = None,
+               detector: str | None = None, classification: Literal["error", "real_event", "uncertain"] | None = None,
+               detection_id: str | None = None,
+               group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall"):
         path, manifest = selected
+        if scope == "current_filters" and kind != "submission":
+            metadata, content = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by)
+            return Response(content, media_type="application/zip", headers={
+                "Content-Disposition": f'attachment; filename="{kind}_{manifest["run_id"]}_selection.zip"',
+                "X-Celeris-Run": manifest["run_id"], "X-Export-Scope": "current_filters",
+                "X-Export-Rows": str(metadata["row_count"]), "X-CSV-SHA256": metadata["csv_sha256"]})
         artifact = next((a for a in manifest["artifacts"] if a["artifact_kind"] == kind), None)
         if artifact is None:
             raise HTTPException(404, "Unknown artifact")

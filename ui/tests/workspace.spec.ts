@@ -1,5 +1,65 @@
 import { test, expect } from '@playwright/test';
 
+test('selected exports retain filters, run and all pages while submission stays complete', async ({ page, request }) => {
+  await page.goto('/planning?tab=forecast&sku=PMP-001&region=India&page=4&drawer=downloads');
+  const selected = page.getByRole('link', { name: 'Download selected CSV + metadata', exact: true });
+  await expect(selected).toBeVisible();
+  const href = (await selected.getAttribute('href'))!;
+  expect(href).toContain('scope=current_filters');
+  expect(href).toContain('sku=PMP-001');
+  expect(href).toContain('region=India');
+  expect(href).toContain('run_id=');
+  expect(href).not.toContain('page=');
+  const preview = await (await request.get(href.replace('/export/', '/export-preview/'))).json();
+  const result = await request.get(href);
+  expect(result.status()).toBe(200);
+  expect(result.headers()['content-type']).toContain('application/zip');
+  expect(result.headers()['x-export-rows']).toBe(String(preview.row_count));
+  expect(result.headers()['x-csv-sha256']).toBe(preview.csv_sha256);
+  expect(preview.row_count).toBe(19);
+  const downloadEvent = page.waitForEvent('download');
+  await selected.click();
+  const download = await downloadEvent;
+  await download.saveAs('../outputs/ui-selected-forecast.zip');
+  expect(download.suggestedFilename()).toMatch(/^forecast_.*_selection.zip$/);
+  expect(new URL(page.url()).searchParams.get('page')).toBe('4');
+  const full = await request.get((await page.getByRole('link', { name: 'Download full submission', exact: true }).getAttribute('href'))!);
+  expect(full.headers()['x-export-scope']).toBe('full_run');
+  expect((await full.text()).trim().split('\n')).toHaveLength(58220);
+});
+
+test('export metrics and detector findings preserve their view selection', async ({ page, request }) => {
+  await page.goto('/planning?tab=accuracy&model=B1&origin=2022-12&group_by=horizon&region=India&drawer=downloads');
+  await expect(page.getByLabel('Analytical dataset')).toHaveValue('metrics');
+  let selected = page.getByRole('link', { name: 'Download selected CSV + metadata', exact: true });
+  await expect(selected).toBeVisible();
+  let href = (await selected.getAttribute('href'))!;
+  const metrics = await (await request.get(href.replace('/export/', '/export-preview/'))).json();
+  expect(metrics.view_filters).toEqual({ model_id: 'B1', origin: '2022-12', group_by: 'horizon' });
+  expect(metrics.row_count).toBe(19);
+  await page.goto('/evidence?tab=anomalies&region=India&detector=supply_constraint&classification=uncertain&drawer=downloads');
+  await expect(page.getByLabel('Analytical dataset')).toHaveValue('expert_anomalies');
+  selected = page.getByRole('link', { name: 'Download selected CSV + metadata', exact: true });
+  await expect(selected).toBeVisible();
+  href = (await selected.getAttribute('href'))!;
+  expect(href).toContain('detection_id=');
+  const anomalies = await (await request.get(href.replace('/export/', '/export-preview/'))).json();
+  expect(anomalies.view_filters).toEqual({ detector: 'supply_constraint', classification: 'uncertain' });
+  expect(anomalies.detection_id).toBeTruthy();
+});
+
+test('mobile empty exports clearly retain headers and metadata', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/overview?customer=No-such-customer&drawer=downloads');
+  await expect(page.getByText('No rows match this selection. The download includes CSV headers and the selection metadata.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download selected CSV + metadata', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: '../outputs/ui-exports-mobile.png' });
+  await page.getByLabel('Analytical dataset').selectOption('cleaned_history');
+  await expect(page).toHaveURL(/export_kind=cleaned_history/);
+  await expect(page.getByText('Canonical history through March 2025;', { exact: false })).toBeVisible();
+});
+
 test('planner exceptions rank comparable supply amounts and preserve evidence context', async ({ page }) => {
   await page.goto('/overview?panel=exceptions&region=India&exception_category=supply&exception_sort=supplied_lost_units');
   await expect(page).toHaveURL(/detection_id=/);
