@@ -3,6 +3,7 @@ import { Download, FileSearch, Info } from 'lucide-react';
 import { DataTable, Empty, Metrics, Pager, Panel, Status, Timeline } from './components';
 import { AnomalyRegister } from './analysis';
 import { LaunchEvidence } from './lifecycle';
+import { StockoutEvidence } from './stockouts';
 import { apiUrl, changeQuery, month, money, number, percent, useApi, workspace, type Row } from './state';
 
 export type OpenEvidence = (id: string, element: HTMLElement) => void;
@@ -213,9 +214,11 @@ export function EvidenceDetail({ params }: { params: URLSearchParams }) {
   const issue = params.get('issue_id');
   const anomaly = issue?.startsWith('anomaly:');
   const launch = issue?.startsWith('launch:');
-  const endpoint = launch ? 'launch-support/' + encodeURIComponent(issue!.slice(7)) : anomaly ? 'anomalies/' + encodeURIComponent(issue!.slice(8)) : 'evidence/' + encodeURIComponent(issue || '');
-  const result = useApi(issue ? apiUrl(endpoint, params, !!(anomaly || launch)) : null);
+  const stockout = issue?.startsWith('stockout:');
+  const endpoint = stockout ? 'stockouts/' + encodeURIComponent(issue!.slice(9)) : launch ? 'launch-support/' + encodeURIComponent(issue!.slice(7)) : anomaly ? 'anomalies/' + encodeURIComponent(issue!.slice(8)) : 'evidence/' + encodeURIComponent(issue || '');
+  const result = useApi(issue ? apiUrl(endpoint, params, !!(anomaly || launch || stockout)) : null);
   if (!issue) return <p>No issue selected. Open a record from the evidence register.</p>;
+  if (stockout) return <Status {...result}>{result.data && <StockoutEvidence data={result.data}/>}</Status>;
   if (launch) return <Status {...result}>{result.data && <LaunchEvidence data={result.data}/>}</Status>;
   if (anomaly) return <Status {...result}>{result.data && <><h3>Detector evidence</h3><p>Bundle <code>{result.data.detection_id}</code>. Evidence describes the full matched finding, not a causal conclusion.</p><dl className="evidence-fields">{Object.entries(result.data.anomaly).filter(([key]) => key !== 'evidence').map(([key, value]) => <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{value == null ? '—' : String(value)}</dd></div>)}</dl><h3>Supporting observations</h3><pre>{JSON.stringify(result.data.anomaly.evidence, null, 2)}</pre><button onClick={() => { const row = result.data!.anomaly; changeQuery({ sku: row.sku_id || null, region: row.region || null }); workspace('/demand', 'explorer'); }}>View related history</button></>}</Status>;
   function parse(value: string) { try { return JSON.parse(value); } catch { return value; } }

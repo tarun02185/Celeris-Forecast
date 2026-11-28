@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from .detectors import detection_manifest, driver_tables
 from .driver_analysis import macro_associations
 from .launch import resolve_launch_audit
+from .stockouts import filter_stockouts, load_stockouts, stockout_summary, stockout_timeline
 from .storage import file_hash, read_catalog, resolve_run
 
 
@@ -385,6 +386,57 @@ def create_app(output=Path("outputs"), ui_directory=None):
             "scope": "Unique SKUs with a matching history or test commercial assignment. Related SKUs are context, not added to totals.",
             "availability": "Supplied static master; publication and revision dates are unavailable. Dates are metadata assumptions, not validated ramp forecasts.",
             "boundary_policy": "Launch and EOL months are active; forecast zero before launch and after EOL."}
+
+    def scoped_stockouts(selected, filters):
+        try:
+            rows, observations = load_stockouts(*selected)
+        except ValueError as error:
+            raise HTTPException(409, str(error))
+        return filter_stockouts(rows, filters), filter_stockouts(observations, filters)
+
+    @app.get("/api/stockouts")
+    def stockouts(selected: Run, filters: Scope, limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0)):
+        rows, observations = scoped_stockouts(selected, filters)
+        timeline = pd.DataFrame(stockout_timeline(rows, observations))
+        return {"run_id": selected[1]["run_id"], "analysis_end": "2025-03", "total": len(rows),
+            "summary": stockout_summary(rows, observations),
+            "months": json.loads(timeline.to_json(orient="records", date_format="iso")),
+            "rows": json.loads(rows.iloc[offset:offset + limit].to_json(orient="records", date_format="iso")),
+            "balance_equation": "Requested + carried in = shipped + backordered + lost",
+            "coverage_basis": "Matched inventory rows / canonical calendar rows in the selection; this is file coverage, not stockout prevalence.",
+            "limitations": ["Inventory is incomplete; an absent row is unknown, never zero lost demand.",
+                "Requested units are new monthly demand; carried-in backlog is not added to that target.",
+                "Lost units are supplied observations, not estimated latent demand; no loss estimate is produced for missing months.",
+                "Shipped / (requested + carried in) is fulfilled workload, not current-month request fulfillment.",
+                "Stockout days are summed across SKU-region records, not distinct calendar days.",
+                "Saved pre-April-2025 evidence may include later revisions; this retrospective view is not an as-of training replay.",
+                "Commercial assignments match the same canonical month; absent assignments are not borrowed from later months."]}
+
+    @app.get("/api/stockouts/{evidence_id}")
+    def stockout_detail(evidence_id: str, selected: Run, filters: Scope):
+        rows, _ = scoped_stockouts(selected, filters)
+        selected_rows = rows.loc[rows.evidence_id.eq(evidence_id)]
+        if selected_rows.empty:
+            raise HTTPException(404, "Unknown stockout evidence in this scope")
+        row = selected_rows.iloc[0]
+        source, manifest = selected
+        artifact = next((a for a in manifest["artifacts"] if a["artifact_kind"] == "raw_record"), None)
+        raw_rows = []
+        if artifact:
+            from .contracts import parse_month
+            from .storage import validate_artifacts
+            try:
+                validate_artifacts(source, {"artifacts": [artifact]})
+            except ValueError as error:
+                raise HTTPException(409, str(error))
+            raw = pd.read_parquet(source / artifact["relative_path"], filters=[("source_file_id", "=", "inventory_stockouts")])
+            for candidate in raw.itertuples():
+                payload = json.loads(candidate.raw_payload)
+                if payload.get("SKU_ID") == row.sku_id and payload.get("Region") == row.region and parse_month(payload.get("Date")) == row.month:
+                    raw_rows.append({"source_file_id": candidate.source_file_id, "source_row": candidate.source_row,
+                                     "raw_payload": payload, "disposition": candidate.disposition})
+        return {"run_id": manifest["run_id"], "stockout": json.loads(selected_rows.to_json(orient="records", date_format="iso"))[0],
+                "source_rows": raw_rows, "balance_equation": "Requested + carried in = shipped + backordered + lost"}
 
     def require_launch(selected, audit_id):
         source, manifest = selected

@@ -1,5 +1,37 @@
 import { test, expect } from '@playwright/test';
 
+test('stockouts show scoped supplied balances and original inventory evidence', async ({ page }) => {
+  await page.goto('/demand?tab=stockouts&region=India');
+  await expect(page.getByRole('heading', { name: 'Requested demand and supply balance', exact: true })).toBeVisible();
+  const table = page.getByRole('table', { name: 'Supplied monthly stockout balances' });
+  const opener = table.getByRole('button').first();
+  await opener.click();
+  await expect(page.getByRole('heading', { name: 'Stockout balance evidence', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Original inventory rows', exact: true })).toBeVisible();
+  await page.getByRole('dialog').locator('details summary').first().click();
+  await expect(page.getByRole('dialog').locator('pre')).toContainText('Requested_Units');
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
+  await page.getByText('Monthly balances and coverage', { exact: true }).click();
+  await expect(page.getByRole('table', { name: 'Monthly inventory coverage' })).toBeVisible();
+  const response = await page.request.get('/api/stockouts?region=India');
+  const body = await response.json();
+  expect(body.months.every((row: { month: string }) => row.month.slice(0, 7) <= '2025-03')).toBe(true);
+  expect(new URL(page.url()).searchParams.get('region')).toBe('India');
+});
+
+test('stockouts preserve unknown coverage and mobile empty states', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/demand?tab=stockouts&customer=No-such-customer');
+  await expect(page.getByRole('heading', { name: 'No supplied inventory records match this selection.' })).toBeVisible();
+  await expect(page.getByText('Missing inventory records mean unknown coverage.', { exact: false })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.goto('/demand?tab=stockouts&region=India');
+  await expect(page.getByRole('table', { name: 'Supplied monthly stockout balances' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: '../outputs/ui-stockouts-mobile.png', fullPage: true });
+});
+
 test('lifecycle shows planned dates and opens the existing pair forecast', async ({ page }) => {
   await page.goto('/demand?tab=lifecycle&sku=PMP-020&region=India');
   await expect(page.getByRole('heading', { name: 'Launch and end-of-life timeline' })).toBeVisible();
