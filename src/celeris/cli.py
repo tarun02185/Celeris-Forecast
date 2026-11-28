@@ -70,6 +70,8 @@ def main():
     package.add_argument('--run-id')
     package.add_argument('--source', type=Path, default=Path('.'), help='Clean repository root')
     package.add_argument('--destination', type=Path, required=True, help='New ZIP path; never overwritten')
+    package.add_argument('--evidence', action='append', default=[], metavar='KIND/ID',
+                         help='Include an exact saved evidence bundle; repeat to select more. Required banks are included automatically.')
     verify_package = sub.add_parser('verify-package', help='Check all package hashes and the saved submission contract')
     verify_package.add_argument('package', type=Path)
     restore_package = sub.add_parser('restore-package', help='Verify and restore a provisional package into a new directory')
@@ -134,7 +136,7 @@ def main():
         print(json.dumps({'comparison_path': str(benchmark_paths(args.output, args.bank_id, args.run_id, args.protocol))}, indent=2))
     elif args.command == 'package-run':
         from .release import package_run
-        print(json.dumps(package_run(args.output, args.destination, args.source, args.run_id), indent=2))
+        print(json.dumps(package_run(args.output, args.destination, args.source, args.run_id, evidence=args.evidence), indent=2))
     elif args.command == 'verify-package':
         from .release import verify_package
         print(json.dumps(verify_package(args.package), indent=2))

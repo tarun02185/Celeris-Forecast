@@ -19,6 +19,7 @@ from .storage import file_hash, resolve_run
 
 
 FORMAT = "celeris-provisional-run-package-v1"
+EVIDENCE_FORMAT = "celeris-provisional-run-package-v2"
 CONTRACT_FILES = {"test_key.parquet", "forecast.parquet", "dim_sku.parquet", "submission.csv"}
 REQUIRED_SOURCE = {"README.md", "pyproject.toml", "uv.lock", "src/celeris/cli.py",
                    "ui/package.json", "ui/package-lock.json"}
@@ -32,6 +33,11 @@ LIMITATIONS = [
     "Separate evidence bundles, planning SQLite jobs, inputs, local docs and environments are excluded.",
     "Existing run artifacts can contain supplied data and raw evidence; this is not a redacted package.",
     "Hashes verify integrity and internal consistency, not publisher authenticity.",
+]
+EVIDENCE_LIMITATIONS = [item for item in LIMITATIONS if not item.startswith('Separate evidence bundles,')] + [
+    'Only explicitly selected evidence and its declared dependencies are included; inputs, local docs and environments are excluded.',
+    'Evidence packaging verifies byte integrity and source/dependency lineage, not statistical validity or current serving-policy compatibility.',
+    'Planning SQLite jobs and browser-local drafts are excluded.',
 ]
 GUIDE = """Celeris provisional saved-run package
 
@@ -127,12 +133,14 @@ def _artifact_files(manifest):
     return list(files.values())
 
 
-def package_run(output, destination, source, run_id=None):
+def package_run(output, destination, source, run_id=None, evidence=()):
     """Publish a new ZIP after verifying it; refuse existing destinations."""
     path, manifest = resolve_run(output, run_id)
     artifacts = _artifact_files(manifest)
     result = validate_run(output, manifest["run_id"])
     commit, files = _source_snapshot(source)
+    from .release_evidence import collect_evidence
+    bundles, evidence_files = collect_evidence(output, manifest, evidence)
     destination = Path(destination).resolve()
     if destination.exists():
         raise FileExistsError(destination)
@@ -151,7 +159,13 @@ def package_run(output, destination, source, run_id=None):
 
             for name, data in sorted(files.items()):
                 add(name, data)
-            add("RESTORE.txt", GUIDE.encode("utf-8"))
+            guide = GUIDE if not bundles else GUIDE.replace(
+                'Separate anomaly/interval/event/scenario/procurement bundles are not included;\n'
+                'their unavailable states are expected.',
+                'Selected evidence and required dependencies are listed in package_manifest.json.\n'
+                'Unselected evidence and planning jobs are unavailable. Evidence retains its original\n'
+                'decisions and limitations; inclusion does not authorize model or planning activation.')
+            add("RESTORE.txt", guide.encode("utf-8"))
             add("outputs/active_run.json", _json_bytes({"run_id": manifest["run_id"], "manifest_sha256": manifest_hash}))
             for name in ["manifest.json"] + [item["relative_path"] for item in artifacts]:
                 file = path / name
@@ -160,12 +174,17 @@ def package_run(output, destination, source, run_id=None):
                 member = f"{run_prefix}/{name}"
                 archive.write(file, member)
                 entries[member] = {"sha256": file_hash(file), "byte_size": file.stat().st_size}
-            package = {"format": FORMAT, "created_at": datetime.now(timezone.utc).isoformat(),
+            for member, file in sorted(evidence_files.items()):
+                archive.write(file, member)
+                entries[member] = {"sha256": file_hash(file), "byte_size": file.stat().st_size}
+            package = {"format": EVIDENCE_FORMAT if bundles else FORMAT, "created_at": datetime.now(timezone.utc).isoformat(),
                        "status": "provisional", "final_release": False, "source_commit": commit,
                        "source_files": sorted(files), "run_id": manifest["run_id"],
                        "run_manifest_sha256": manifest_hash, "input_archive_sha256": manifest["archive_sha256"],
-                       "submission_rows": result["submission_rows"], "limitations": LIMITATIONS,
+                       "submission_rows": result["submission_rows"], "limitations": EVIDENCE_LIMITATIONS if bundles else LIMITATIONS,
                        "files": dict(sorted(entries.items()))}
+            if bundles:
+                package['evidence_bundles'] = bundles
             archive.writestr("package_manifest.json", _json_bytes(package))
         verify_package(temporary)
         # A hard link publishes without overwriting a concurrently created destination.
@@ -192,9 +211,16 @@ def _verify_open(archive):
     if "package_manifest.json" not in names:
         raise ValueError("Missing package manifest")
     package = json.loads(archive.read("package_manifest.json"))
-    if (package.get("format") != FORMAT or package.get("status") != "provisional"
-            or package.get("final_release") is not False or package.get("limitations") != LIMITATIONS):
+    extended = package.get('format') == EVIDENCE_FORMAT
+    if (package.get("format") not in {FORMAT, EVIDENCE_FORMAT} or package.get("status") != "provisional"
+            or package.get("final_release") is not False
+            or package.get("limitations") != (EVIDENCE_LIMITATIONS if extended else LIMITATIONS)):
         raise ValueError("Unsupported package policy or final-release claim")
+    if extended:
+        if not isinstance(package.get('evidence_bundles'), list) or not package['evidence_bundles']:
+            raise ValueError('Missing evidence bundle selection')
+    elif 'evidence_bundles' in package:
+        raise ValueError('Legacy packages cannot declare evidence bundles')
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", package["run_id"]):
         raise ValueError("Invalid packaged run ID")
     if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", package["source_commit"]):
@@ -224,6 +250,10 @@ def _verify_open(archive):
     artifacts = _artifact_files(manifest)
     expected_names = set(source_files) | {"RESTORE.txt", "outputs/active_run.json", run_name}
     expected_names.update(f"{prefix}/{item['relative_path']}" for item in artifacts)
+    if extended:
+        from .release_evidence import verify_evidence
+        expected_names.update(verify_evidence(package['evidence_bundles'], manifest,
+            package['run_manifest_sha256'], entries, archive.read))
     if set(entries) != expected_names:
         raise ValueError("Unexpected or missing package payload")
     if (entries[run_name]["sha256"] != package["run_manifest_sha256"]
@@ -252,7 +282,8 @@ def verify_package(package):
         manifest = _verify_open(archive)
     return {"status": "valid", "package_status": "provisional", "final_release": False,
             "run_id": manifest["run_id"], "source_commit": manifest["source_commit"],
-            "submission_rows": manifest["submission_rows"], "files": len(manifest["files"])}
+            "submission_rows": manifest["submission_rows"], "files": len(manifest["files"]),
+            "evidence_bundles": manifest.get('evidence_bundles', [])}
 
 
 def restore_package(package, destination):
