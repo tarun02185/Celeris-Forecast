@@ -75,6 +75,26 @@ def test_api_filters_evidence_pagination_and_exports(tiny_run):
         assert client.get("/api/run", params={"run_id": "../escape"}).status_code == 409
 
 
+def test_mix_seasonal_and_flag_timeline(tiny_run):
+    root, _, _, _, _ = tiny_run
+    with TestClient(create_app(root / "outputs")) as client:
+        mix = client.get("/api/mix").json()
+        assert [dimension["dimension"] for dimension in mix["dimensions"]] == ["family", "region", "channel"]
+        family = next(dimension for dimension in mix["dimensions"] if dimension["dimension"] == "family")
+        assert [(row["name"], row["observed_rows"]) for row in family["rows"]] == [("Parts", 1)]
+        assert client.get("/api/mix?region=Europe").json()["dimensions"][0]["rows"] == []
+        seasonal = client.get("/api/seasonal").json()
+        assert seasonal["status"] == "insufficient_calendar_support"
+        assert len(seasonal["months"]) == 12 and all(month["seasonal_index"] is None for month in seasonal["months"])
+        assert client.get("/api/seasonal?family=Unknown").json()["years"] == []
+        timeline = client.get("/api/anomalies/timeline").json()
+        assert client.get("/api/anomalies/timeline?family=Unknown").json()["months"] == []
+        assert all(entry["month"] for entry in timeline["months"])
+        evidence = [entry["first_issue_id"] for entry in timeline["months"] if entry["first_issue_id"]]
+        assert all(client.get(f"/api/evidence/{issue_id}").status_code == 200 for issue_id in evidence)
+
+
+
 def test_failed_pipeline_preserves_active_and_repeated_output_is_deterministic(tiny_run):
     root, path, _, archive, config = tiny_run
     pointer = root / "outputs" / "active_run.json"

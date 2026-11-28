@@ -47,9 +47,11 @@ The Stitch light shell uses a 224 px rail, five searchable multi-select filters,
 
 The initial active run is resolved once and written into the URL. All analytical requests, evidence and exports then use that run until an explicit run change. Change run accepts another saved ID, including an inactive M1F benchmark, without changing the active pointer. Browser Back/Forward restores filters and tabs; workspace navigation remembers the last tab. Units/revenue and recent/full-history choices persist in the URL. Old requests are cancelled or ignored when scope changes. Evidence/download drawers replace one another, close with Escape and restore focus.
 
-Available views include Overview's real demand/revenue timeline and evidence worklist; Demand Explorer's historical observations and target states; Forecast's point/integer/revenue detail; development Accuracy by model, horizon, family, region or label basis; and Data health/Anomalies with original source rows. Chart data has an accessible table alternative. Quality summaries are explicitly full-run; issue registers apply commercial filters to attributable rows. Downloaded submissions and other artifacts always remain full-run, with counts, scope and SHA-256 displayed. Missing data is shown as unavailable, and empty selections do not fabricate zero demand.
+Available views include Overview's real demand/revenue timeline, evidence worklist and clickable family/region/channel mix panels; Demand Explorer's historical observations, observation-state strip, seasonal profile and flagged-month chart linked to evidence; Forecast's point/integer/revenue detail; development Accuracy by model, horizon, family, region or label basis; and Data health/Anomalies with original source rows and a flagged-month timeline above the register. Chart data has an accessible table alternative. Quality summaries are explicitly full-run; issue registers apply commercial filters to attributable rows. Downloaded submissions and other artifacts always remain full-run, with counts, scope and SHA-256 displayed. Missing data is shown as unavailable, and empty selections do not fabricate zero demand.
 
-This completes the workspace-shell step, not Gate B or the final 12-capability scope. Mix panels, seasonal-profile/linked anomaly charts, advanced detectors, dedicated lifecycle/stockout/driver views, ranked planner exceptions, arbitrary timeline date ranges, filtered exports, scenarios, procurement and calibrated intervals remain follow-up work. Their tabs show explicit unavailable states where appropriate. No controls train models, activate runs or evaluate the locked holdout.
+Seasonal profiles normalise each observed month by its own year's observed monthly mean and require at least six observed months in a year; fewer than two qualifying years is reported as a limited or unsupported profile rather than a pattern. Flagged months count distinct ledger issues and highlight corrections and quarantines; months without an attributable issue month stay in the register only.
+
+Mix panels, seasonal-profile and flagged-month charts complete that part of step 09. Advanced detectors, dedicated lifecycle/stockout/driver views, ranked planner exceptions, arbitrary timeline date ranges, filtered exports, scenarios, procurement and calibrated intervals remain follow-up work. Their tabs show explicit unavailable states where appropriate. No controls train models, activate runs or evaluate the locked holdout.
 
 With the built UI/API running against a complete development-backtest run, run browser checks in a second terminal:
 
@@ -57,7 +59,7 @@ With the built UI/API running against a complete development-backtest run, run b
 npm --prefix ui test
 ```
 
-The browser suite uses installed Microsoft Edge on Windows; on other systems install Playwright Chromium with `cd ui` followed by `npx playwright install chromium`. Seven browser checks cover real API integration, run/filter persistence, Back/Forward, family/SKU dependencies, evidence/download focus, full-run exports, recovery from failures/empty states, stale responses, mobile overflow and local font/chart loading. Screenshots and failure traces go to ignored `outputs/`. The Python suite has 51 passing tests, including OR-within/AND-between filters, faceted options, pinned exports and optional SPA deep links. TypeScript and the production build pass. The original M1 and M1F benchmark/submission artifacts remain unchanged.
+The browser suite uses installed Microsoft Edge on Windows; on other systems install Playwright Chromium with `cd ui` followed by `npx playwright install chromium`. Seven browser checks cover real API integration, run/filter persistence, Back/Forward, family/SKU dependencies, evidence/download focus, full-run exports, recovery from failures/empty states, stale responses, mobile overflow and local font/chart loading. Screenshots and failure traces go to ignored `outputs/`. The Python suite has 52 passing tests, including OR-within/AND-between filters, faceted options, pinned exports, scoped mix and seasonal responses, monthly flag-to-evidence linkage and optional SPA deep links. TypeScript and the production build pass. The original M1 and M1F benchmark/submission artifacts remain unchanged.
 
 ## Implemented behavior
 
@@ -85,12 +87,15 @@ The browser suite uses installed Microsoft Edge on Windows; on other systems ins
 | --- | --- |
 | `/api/health`, `/api/run` | Readiness and current run manifest |
 | `/api/filters` | Available commercial filter values |
-| `/api/overview` | Historical shipments/revenue, known requests and provisional forecast totals |
+| `/api/overview` | Historical shipments/revenue, known requests, observation-state counts and provisional forecast totals |
+| `/api/mix` | Scoped family, region and channel mix for observed shipments and the forecast horizon, with shares and totals |
+| `/api/seasonal` | Calendar-month seasonal index from year-normalised observed shipments, with support status and coverage |
 | `/api/history`, `/api/forecast` | Paginated rows with family, SKU, region, channel and customer filters |
 | `/api/accuracy`, `/api/backtests` | Filtered development metrics and prediction evidence; 409 if this run has no backtests |
 | `/api/prices` | Shared SKU-month prices, basis, confidence and assumptions |
 | `/api/quality` | Full-run quality and disposition counts |
 | `/api/issues`, `/api/evidence/{issue_id}` | Scoped issue register and original source evidence |
+| `/api/anomalies/timeline` | Distinct ledger flags per issue month with the first issue id for evidence |
 | `/api/downloads`, `/api/export/{kind}` | Allowlisted, hash-checked full-run artifacts |
 
 Pass `run_id` to pin a request. Filters are `family`, `sku`, `region`, `channel`, `customer`; repeat query parameters for multiple selections, e.g. `region=India&region=Europe`. Values are OR within a dimension and AND between dimensions, using bound SQL parameters. Faceted options respect other dimensions; family options omit the child SKU restriction so the UI can clear incompatible SKUs on a family change. Facet counts are history/test assignment rows, not demand totals or distinct series. Row endpoints also accept `limit` (maximum 1,000) and `offset`. All downloads currently have explicit `full_run` scope; official submission always ignores filters. The quality summary is also explicitly full-run. Filtered analytical exports and filtered quality summaries remain follow-up work.

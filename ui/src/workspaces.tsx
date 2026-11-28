@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, FileSearch, Info } from 'lucide-react';
 import { DataTable, Empty, Metrics, Pager, Panel, Status, Timeline } from './components';
 import { apiUrl, changeQuery, month, money, number, percent, useApi, workspace, type Row } from './state';
@@ -17,6 +17,95 @@ export function Issues({ params, openEvidence, compact = false }: { params: URLS
   ]}/>{!compact && <Pager total={result.data.total} page={page}/>}</> : result.data && <Empty text="No attributable issues match this selection."/>}</Status>;
 }
 
+export function MixPanels({ params }: { params: URLSearchParams }) {
+  const mix = useApi(apiUrl('mix', params));
+  return <Status {...mix}>{mix.data && <div className="mix-grid">{mix.data.dimensions.map((dim: Row) => <Panel key={dim.dimension} title={dim.label + ' mix'} note={'Forecast share of ' + number(dim.forecast_total_units, true) + ' units · history share below each bar'}>
+    {dim.rows.length ? <ul className="mix-list">{dim.rows.map((row: Row) => {
+      const active = params.getAll(dim.dimension).includes(row.name);
+      const share = row.forecast_share ?? row.history_share;
+      return <li key={row.name}><button className="mix-row" aria-pressed={active} aria-label={`${active ? 'Remove' : 'Apply'} ${dim.label.toLowerCase()} filter ${row.name}. Forecast share ${percent(row.forecast_share)}, history share ${percent(row.history_share)}`} onClick={() => changeQuery({ [dim.dimension]: active ? null : row.name })}>
+        <span className="mix-label">{row.name}</span>
+        <span className="mix-track" aria-hidden="true"><span className="mix-bar" style={{ width: Math.max(Number(share ?? 0) * 100, 1) + '%' }}/></span>
+        <span className="mix-value">{percent(row.forecast_share)}</span>
+        <small>{number(row.forecast_units)} forecast units · history {percent(row.history_share)}</small>
+      </button></li>;
+    })}</ul> : <Empty text="No mix in this scope."/>}
+  </Panel>)}</div>}</Status>;
+}
+
+export function Flags({ params, openEvidence, compact = false }: { params: URLSearchParams; openEvidence: OpenEvidence; compact?: boolean }) {
+  const flags = useApi(apiUrl('anomalies/timeline', params));
+  const months: Row[] = (flags.data?.months ?? []).filter((row: Row) => row.first_issue_id);
+  const peak = Math.max(1, ...months.map((row: Row) => Number(row.corrected_count) + Number(row.quarantined_count)));
+  return <Status {...flags}>{flags.data && (months.length ? <>
+    <div className="flag-chart" role="group" aria-label="Corrections and quarantines per issue month. Select a month to open its evidence.">
+      {months.map((row: Row) => {
+        const total = Number(row.corrected_count) + Number(row.quarantined_count);
+        return <button key={row.month} className={'flag-month' + (Number(row.quarantined_count) ? ' risk' : '')} style={{ height: Math.max(4, Math.round(total / peak * 100)) + '%' }}
+          title={`${month(row.month)}: ${number(row.corrected_count)} corrected, ${number(row.quarantined_count)} quarantined, ${number(row.high_severity_count)} high severity`}
+          aria-label={`${month(row.month)}: ${number(total)} flagged issues, ${number(row.quarantined_count)} quarantined, ${number(row.high_severity_count)} high severity. Open evidence.`}
+          onClick={event => openEvidence(String(row.first_issue_id), event.currentTarget)}/>;
+      })}
+    </div>
+    <div className="flag-axis"><span>{month(months[0].month)}</span><span>{month(months[months.length - 1].month)}</span></div>
+    <p className="note">{number(months.length)} flagged months · bar height is corrected and quarantined records · copper marks a quarantine{compact ? '' : ' · Select a bar to open the ledger evidence'}. {flags.data.basis}</p>
+  </> : <Empty text="No monthly-attributable issues match this selection."/>)}</Status>;
+}
+
+const stateOrder = ['quarantined', 'row_missing', 'target_missing', 'observed_zero', 'inactive', 'observed'] as const;
+const stateLabels: Record<string, string> = { quarantined: 'Quarantined', row_missing: 'Row missing', target_missing: 'Target missing', observed_zero: 'Observed zero', inactive: 'Inactive', observed: 'Observed' };
+
+function StateStrip({ rows }: { rows: Row[] }) {
+  const state = (row: Row) => stateOrder.find(key => Number(row[key + '_rows']) > 0) ?? 'observed';
+  return <><div className="state-strip" role="list" aria-label="Observation state by month; the most severe state in each month is shown">
+    {rows.map((row: Row) => <span role="listitem" key={String(row.month)} className={'state-cell state-' + state(row)} title={`${month(row.month)}: ${stateLabels[state(row)]}`}>
+      <span className="sr-only">{month(row.month)}: {stateLabels[state(row)]}. {number(row.observed_rows)} observed, {number(row.observed_zero_rows)} observed zeros, {number(row.target_missing_rows)} target missing, {number(row.row_missing_rows)} row missing, {number(row.inactive_rows)} inactive, {number(row.quarantined_rows)} quarantined.</span>
+    </span>)}
+  </div><ul className="state-legend">{stateOrder.map(key => <li key={key}><span className={'state-swatch state-' + key} aria-hidden="true"/>{stateLabels[key]}</li>)}</ul></>;
+}
+
+export function Seasonal({ params }: { params: URLSearchParams }) {
+  const profile = useApi(apiUrl('seasonal', params));
+  const node = useRef<HTMLDivElement>(null);
+  const [chartError, setChartError] = useState(false);
+  const months: Row[] = profile.data?.months ?? [];
+  const hasIndex = months.some((row: Row) => row.seasonal_index != null);
+  const key = JSON.stringify(months);
+  useEffect(() => {
+    if (!node.current || !hasIndex) return;
+    let chart: import('echarts/core').ECharts | undefined;
+    let observer: ResizeObserver | undefined;
+    let disposed = false;
+    setChartError(false);
+    void import('./chart').then(({ initChart }) => {
+      if (disposed || !node.current) return;
+      chart = initChart(node.current);
+      chart.setOption({ animation: false, aria: { enabled: true }, tooltip: { trigger: 'axis', valueFormatter: (value: number) => Number(value).toFixed(3) },
+        grid: { left: 48, right: 16, top: 24, bottom: 28 },
+        xAxis: { type: 'category', data: months.map((row: Row) => new Date(Date.UTC(2024, row.calendar_month - 1, 1)).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })) },
+        yAxis: { type: 'value', name: 'Index', min: 0 },
+        series: [{ type: 'bar', name: 'Seasonal index', data: months.map((row: Row) => row.seasonal_index), itemStyle: { color: '#00324B' },
+          markLine: { symbol: 'none', label: { formatter: 'Year average', position: 'insideEndTop' }, lineStyle: { color: '#72787E', type: 'dashed' }, data: [{ yAxis: 1 }] } }] });
+      observer = new ResizeObserver(() => chart?.resize()); observer.observe(node.current);
+    }).catch(() => { if (!disposed) setChartError(true); });
+    return () => { disposed = true; observer?.disconnect(); chart?.dispose(); };
+  }, [key]);
+  const years: Row[] = profile.data?.years ?? [];
+  return <Panel title="Seasonal profile" note="Calendar-month index from observed shipments · Missing and inactive months are not zero">
+    <Status {...profile}>{profile.data && (hasIndex ? <>
+      {chartError && <p role="alert">Chart could not load. The monthly index values are listed below.</p>}
+      <div className="chart" ref={node} role="img" aria-label="Calendar-month seasonal index. The monthly index values are listed below."/>
+      <p className="note">{profile.data.method} {profile.data.index_definition}</p>
+      {profile.data.status === 'single_year_limited' && <p className="note">Only one qualifying year has enough observed months, so this pattern cannot be separated from that year's trend.</p>}
+      <details><summary>Monthly index values and calendar coverage</summary>
+        <DataTable caption="Seasonal index by calendar month" rows={months} columns={[{ key: 'calendar_month', label: 'Calendar month' }, { key: 'seasonal_index', label: 'Index · 1.0 = average month', numeric: true, render: (row: Row) => row.seasonal_index == null ? '—' : Number(row.seasonal_index).toFixed(3) }, { key: 'years_used', label: 'Years used', numeric: true }]}/>
+        <ul className="state-legend">{years.map((year: Row) => <li key={year.year}>{year.year}: {number(year.observed_months)} observed months{year.qualifying ? '' : ' · below the ' + profile.data?.minimum_observed_months_per_year + '-month minimum'}</li>)}</ul>
+      </details>
+    </> : <Empty text={'Not enough observed calendar support for a seasonal profile. ' + years.map((year: Row) => year.year + ': ' + year.observed_months + ' months').join(', ') + '.'}/>)}</Status>
+  </Panel>;
+}
+
+
 export function Overview({ params, openEvidence }: { params: URLSearchParams; openEvidence: OpenEvidence }) {
   const overview = useApi(apiUrl('overview', params));
   const accuracy = useApi(apiUrl('accuracy', params, true, { model_id: 'B1', origin: '2023-08' }));
@@ -29,16 +118,24 @@ export function Overview({ params, openEvidence }: { params: URLSearchParams; op
     { title: 'Development WAPE', value: percent(metric?.wape), note: 'B1 Â· Aug 2023 origin Â· 19 horizons', action: () => workspace('/planning', 'accuracy') },
     { title: 'Issue records in scope', value: issues.data ? number(issues.data.total, true) : 'â€”', note: 'Includes retained and corrected records', action: () => changeQuery({ panel: expanded ? null : 'exceptions' }) },
   ]}/><Status {...overview}>{overview.data && (overview.data.history.length || overview.data.forecast.length ? <Timeline overview={overview.data}/> : <Empty/>)}</Status>
+    <MixPanels params={params}/>
     {accuracy.error && <p className="note">Development accuracy unavailable for this selection. <button onClick={accuracy.retry}>Retry accuracy</button></p>}
     <div className="two-columns"><Panel title={expanded ? 'Evidence worklist' : 'Start with the evidence'} note="Pipeline issue records Â· Not a ranked planner-exception model" action={<button onClick={() => changeQuery({ panel: expanded ? null : 'exceptions', page: null })}>{expanded ? 'Collapse' : 'Expand register'}</button>}><Issues params={params} openEvidence={openEvidence} compact={!expanded}/></Panel>
       <Panel title="A provisional planning baseline" note="What this run can support"><div className="explanation"><Info size={22}/><p>Forecasts use seasonal history with documented fallbacks. Model comparisons do not automatically replace the submission.</p></div><dl className="facts"><div><dt>Forecast basis</dt><dd>Continuous point demand</dd></div><div><dt>Uncertainty range</dt><dd>Not yet calibrated</dd></div><div><dt>Final evaluation</dt><dd>Locked Â· Not run</dd></div></dl><button className="primary" onClick={() => workspace('/planning', 'forecast')}>Inspect forecast</button></Panel></div></>;
 }
 
-export function Demand({ params }: { params: URLSearchParams }) {
+export function Demand({ params, openEvidence }: { params: URLSearchParams; openEvidence: OpenEvidence }) {
   const overview = useApi(apiUrl('overview', params));
   const page = pageNumber(params);
   const history = useApi(apiUrl('history', params, true, { limit: '20', offset: String(page * 20) }));
-  return <><Status {...overview}>{overview.data && (overview.data.history.length ? <Timeline overview={overview.data} historyOnly/> : <Empty text="This selection has no historical observations."/>)}</Status>
+  return <><Status {...overview}>{overview.data && (overview.data.history.length ? <Panel title="Shipments and observation states" note="Observed shipments are the line. The strip shows the most severe state in each month.">
+    <Timeline overview={overview.data} historyOnly/>
+    <StateStrip rows={overview.data.history}/>
+  </Panel> : <Empty text="This selection has no historical observations."/>)}</Status>
+    <Seasonal params={params}/>
+    <Panel title="Flagged months in this selection" note="Corrections and quarantines from the quality ledger · Select a bar to open its evidence">
+      <Flags params={params} openEvidence={openEvidence} compact/>
+    </Panel>
     <Panel title="Monthly observations" note="Missing rows, missing targets and observed zeros retain separate states"><Status {...history}>{history.data?.rows.length ? <><DataTable caption="Historical demand observations" rows={history.data.rows} columns={[
       { key: 'month', label: 'Month', render: r => month(r.month) }, { key: 'sku_id', label: 'SKU' }, { key: 'region', label: 'Region' }, { key: 'customer_name', label: 'Customer' },
       { key: 'units_shipped_clean', label: 'Shipments', numeric: true, render: r => number(r.units_shipped_clean) }, { key: 'demand_requested', label: 'Known requests', numeric: true, render: r => number(r.demand_requested) },
@@ -86,6 +183,7 @@ export function Evidence({ params, tab, openEvidence }: { params: URLSearchParam
     { title: 'Issue instances', value: number(quality.data.issue_instances, true), note: 'May repeat on one source row Â· Full run' },
     { title: 'Known request records', value: number(quality.data.known_requests), note: 'Supplied inventory coverage Â· Full run' },
   ]}/><Panel title="Source dispositions" note="Global inputs Â· Full-run summary, independent of commercial filters"><DataTable caption="Full-run source dispositions" rows={Object.entries(quality.data.dispositions).map(([name, values]) => ({ name, ...(values as Row) }))} columns={[{ key: 'name', label: 'Source' }, ...['retained', 'corrected', 'quarantined', 'superseded'].map(key => ({ key, label: key[0].toUpperCase() + key.slice(1), numeric: true, render: (r: Row) => number(r[key]) }))]}/></Panel></>}</Status>}
+    {tab !== 'health' && <Panel title="Flagged timeline" note="Corrections and quarantines per issue month in this selection · Select a bar to open its evidence"><Flags params={params} openEvidence={openEvidence}/></Panel>}
     <Panel title={tab === 'health' ? 'Inspect source evidence' : 'Anomaly and issue register'} note="Commercial filters apply to attributable rows. Global/unresolved issues remain in the unfiltered register."><p className="note">Classification, reasons and dispositions come from the saved pipeline. Advanced structural-break and lost-account detectors are not yet available.</p><Issues params={params} openEvidence={openEvidence}/></Panel></>;
 }
 

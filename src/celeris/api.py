@@ -90,7 +90,13 @@ def create_app(output=Path("outputs"), ui_directory=None):
         with read_catalog(output, manifest["run_id"]) as (db, _):
             history = records(db.execute("SELECT month, SUM(units_shipped_clean) AS actual_shipments, SUM(demand_requested) AS known_requested, "
                 "SUM(observed_revenue_usd) AS observed_revenue_usd, COUNT(*) AS calendar_rows, "
-                "COUNT(units_shipped_clean) AS observed_rows FROM observation WHERE run_id = ?" + clause + " GROUP BY month ORDER BY month",
+                "COUNT(units_shipped_clean) AS observed_rows, "
+                "COUNT(*) FILTER (WHERE observation_state='target_missing') AS target_missing_rows, "
+                "COUNT(*) FILTER (WHERE observation_state='row_missing') AS row_missing_rows, "
+                "COUNT(*) FILTER (WHERE observation_state='inactive') AS inactive_rows, "
+                "COUNT(*) FILTER (WHERE observation_state='quarantined') AS quarantined_rows, "
+                "COUNT(*) FILTER (WHERE observation_state='observed' AND target_value=0) AS observed_zero_rows "
+                "FROM observation WHERE run_id = ?" + clause + " GROUP BY month ORDER BY month",
                 [manifest["run_id"], *params]))
             priced = any(a["artifact_kind"] == "price_schedule" for a in manifest["artifacts"])
             revenue_columns = (", CASE WHEN COUNT(f.revenue_estimate_usd)=COUNT(*) THEN SUM(f.revenue_estimate_usd) END AS estimated_revenue_usd, "
@@ -205,6 +211,110 @@ def create_app(output=Path("outputs"), ui_directory=None):
                 raise HTTPException(404, "Unknown issue")
             rows = records(db.execute("SELECT r.* FROM issue_record i JOIN raw_record r ON i.run_id=r.run_id AND i.source_file_id=r.source_file_id AND i.source_row=r.source_row WHERE i.run_id=? AND i.issue_id=?", [manifest["run_id"], issue_id]))
         return {"run_id": manifest["run_id"], "issue": issues[0], "source_rows": rows}
+
+    mix_dimensions = {"family": "Family", "region": "Region", "channel": "Channel"}
+
+    @app.get("/api/mix")
+    def mix(selected: Run, filters: Scope):
+        """Observed shipment and forecast mix per dimension; shares use the scoped totals."""
+        _, manifest = selected
+        with read_catalog(output, manifest["run_id"]) as (db, _):
+            dimensions = []
+            for dimension, label in mix_dimensions.items():
+                clause, params = filters.sql()
+                history = records(db.execute(
+                    "SELECT " + dimension + " AS name, SUM(units_shipped_clean) AS history_units, COUNT(units_shipped_clean) AS observed_rows "
+                    "FROM observation WHERE run_id = ? AND units_shipped_clean IS NOT NULL" + clause + " GROUP BY " + dimension,
+                    [manifest["run_id"], *params]))
+                clause, params = filters.sql("t.")
+                forecast = records(db.execute(
+                    "SELECT t." + dimension + " AS name, SUM(f.point) AS forecast_units "
+                    "FROM forecast f JOIN test_key t ON f.run_id=t.run_id AND f.test_row_index=t.test_row_index "
+                    "WHERE t.run_id = ?" + clause + " GROUP BY t." + dimension,
+                    [manifest["run_id"], *params]))
+                by_name = {}
+                for row in history:
+                    if row["name"] is None:
+                        continue
+                    by_name[row["name"]] = {"name": row["name"], "history_units": round(float(row["history_units"]), 2),
+                                            "observed_rows": int(row["observed_rows"]), "forecast_units": None}
+                for row in forecast:
+                    if row["name"] is None:
+                        continue
+                    entry = by_name.setdefault(row["name"], {"name": row["name"], "history_units": None, "observed_rows": 0, "forecast_units": None})
+                    entry["forecast_units"] = round(float(row["forecast_units"] or 0), 2)
+                history_total = sum(row["history_units"] or 0 for row in by_name.values())
+                forecast_total = sum(row["forecast_units"] or 0 for row in by_name.values())
+                rows = sorted(by_name.values(), key=lambda row: (-(row["forecast_units"] or 0), -(row["history_units"] or 0), row["name"]))
+                for row in rows:
+                    row["history_share"] = round(row["history_units"] / history_total, 4) if row["history_units"] is not None and history_total else None
+                    row["forecast_share"] = round(row["forecast_units"] / forecast_total, 4) if row["forecast_units"] is not None and forecast_total else None
+                dimensions.append({"dimension": dimension, "label": label, "rows": rows,
+                                   "history_total_units": round(history_total, 2), "forecast_total_units": round(forecast_total, 2)})
+        return {"run_id": manifest["run_id"], "dimensions": dimensions,
+                "basis": "History is observed shipments in the scoped calendar. Forecast is B1 point units over the saved horizon. Shares use those scoped totals."}
+
+    @app.get("/api/seasonal")
+    def seasonal(selected: Run, filters: Scope):
+        """Calendar-month index from year-normalised observed shipments; thin years are reported, not hidden."""
+        _, manifest = selected
+        minimum_months = 6
+        clause, params = filters.sql()
+        with read_catalog(output, manifest["run_id"]) as (db, _):
+            monthly = db.execute(
+                "SELECT month, SUM(units_shipped_clean) AS units FROM observation "
+                "WHERE run_id = ? AND units_shipped_clean IS NOT NULL" + clause + " GROUP BY month ORDER BY month",
+                [manifest["run_id"], *params]).df()
+        ratios: dict[int, list[float]] = {}
+        years = []
+        for year, frame in monthly.groupby(monthly["month"].dt.year):
+            observed = int(len(frame))
+            mean = float(frame["units"].mean()) if observed else 0.0
+            qualifying = observed >= minimum_months and mean > 0
+            years.append({"year": int(year), "observed_months": observed, "qualifying": bool(qualifying)})
+            if qualifying:
+                for _, row in frame.iterrows():
+                    ratios.setdefault(int(row["month"].month), []).append(float(row["units"]) / mean)
+        months = []
+        for calendar_month in range(1, 13):
+            values = ratios.get(calendar_month, [])
+            months.append({"calendar_month": calendar_month,
+                           "seasonal_index": round(sum(values) / len(values), 3) if values else None,
+                           "years_used": len(values)})
+        qualifying_years = sum(1 for year in years if year["qualifying"])
+        status = "insufficient_calendar_support" if not qualifying_years else ("single_year_limited" if qualifying_years < 2 else "ok")
+        return {"run_id": manifest["run_id"], "status": status,
+                "method": "For each year with at least " + str(minimum_months) + " observed months, divide that month's shipments by the year's observed monthly mean, then average the ratio for the same calendar month across years.",
+                "index_definition": "1.0 is an average month in the same year. Values above 1.0 are seasonally above the year's norm.",
+                "minimum_observed_months_per_year": minimum_months,
+                "first_month": monthly["month"].min().isoformat() if len(monthly) else None,
+                "last_month": monthly["month"].max().isoformat() if len(monthly) else None,
+                "years": years, "months": months,
+                "limitations": ["Only observed shipment rows are used; missing and inactive months are not zero.",
+                                "Fewer than two qualifying years cannot separate seasonality from trend.",
+                                "The horizon repeats the calendar pattern only where the forecast model used it."]}
+
+    @app.get("/api/anomalies/timeline")
+    def anomaly_timeline(selected: Run, filters: Scope):
+        """Substantive ledger flags by month for the shared scope; the first issue id opens its evidence."""
+        _, manifest = selected
+        clause, params = filters.sql("o.")
+        base = (" FROM quality_issue q LEFT JOIN observation o ON q.run_id=o.run_id AND q.month=o.month AND q.sku_id=o.sku_id AND q.region=o.region "
+                "WHERE q.run_id = ? AND q.month IS NOT NULL" + clause)
+        substantive = "(q.action IN ('corrected','quarantined') OR q.severity='high')"
+        with read_catalog(output, manifest["run_id"]) as (db, _):
+            months = records(db.execute(
+                "WITH flagged AS (SELECT DISTINCT q.issue_id, q.month, q.action, q.severity, q.issue_type" + base + ") "
+                "SELECT month, COUNT(*) AS issue_count, "
+                "COUNT(*) FILTER (WHERE action='corrected') AS corrected_count, "
+                "COUNT(*) FILTER (WHERE action='quarantined') AS quarantined_count, "
+                "COUNT(*) FILTER (WHERE severity='high') AS high_severity_count, "
+                "MIN(issue_id) FILTER (WHERE action IN ('corrected','quarantined') OR severity='high') AS first_issue_id, "
+                "string_agg(DISTINCT issue_type, ' · ') FILTER (WHERE action IN ('corrected','quarantined') OR severity='high') AS issue_types "
+                "FROM flagged GROUP BY month ORDER BY month",
+                [manifest["run_id"], *params]))
+        return {"run_id": manifest["run_id"], "months": months,
+                "basis": "Distinct ledger issues by month. Corrections and quarantines (or high severity) are the flagged events; routine retained rows are counted but not flagged. Unresolved keys without an attributable month stay in the register only."}
 
     @app.get("/api/downloads")
     def downloads(selected: Run):
