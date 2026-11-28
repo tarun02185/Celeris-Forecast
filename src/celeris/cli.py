@@ -52,6 +52,11 @@ def main():
     reconciliation = sub.add_parser("reconcile", help="Save coherent bottom-up point totals without changing forecasts or activation")
     reconciliation.add_argument("--output", type=Path, default=Path("outputs"))
     reconciliation.add_argument("--run-id")
+    intervals = sub.add_parser("interval-benchmark", help="Evaluate the fixed B1 marginal interval candidate without activation")
+    intervals.add_argument("--output", type=Path, default=Path("outputs"))
+    intervals.add_argument("--run-id")
+    intervals.add_argument("--bank-id", required=True)
+    intervals.add_argument("--protocol", type=Path, default=Path("config/interval_protocol.json"))
     serve = sub.add_parser("serve", help="Start the read-only local API")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
@@ -100,6 +105,9 @@ def main():
     elif args.command == "reconcile":
         from .reconciliation import reconcile_run
         print(json.dumps({"reconciliation_path": str(reconcile_run(args.output, args.run_id))}, indent=2))
+    elif args.command == "interval-benchmark":
+        from .intervals import benchmark_intervals
+        print(json.dumps({"comparison_path": str(benchmark_intervals(args.output, args.bank_id, args.run_id, args.protocol))}, indent=2))
     else:
         import uvicorn
         from .api import create_app

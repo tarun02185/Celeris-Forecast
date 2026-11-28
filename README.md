@@ -334,6 +334,16 @@ These overlapping rows are not independent observations. Complete series paths d
 
 The original outer scoring populations evaluate coverage, width and interval score. Gates require full interval availability, 75–90% coverage in each origin, total width divided by actual demand no greater than 2, and at least 65% coverage in supported horizon/family/region/actual-basis cohorts. These are predeclared engineering screens, not statistical guarantees. Overlapping windows remain dependent despite equal-origin weighting. Endpoints are not labelled P10/P90; point forecasts are not relabelled medians. A pass or rejection is retained without automatic activation, aggregate uncertainty, P90 procurement or locked evaluation.
 
+The protocol was pushed as `a0bd508` before implementation or evaluation. Run the fixed comparison against an explicit compatible residual-bank ID:
+
+```powershell
+& ./.venv/Scripts/python.exe -m celeris.cli interval-benchmark --run-id 20261128T054046Z_bb7e304e --bank-id 20261128T151940399127Z_248385b1
+```
+
+The CLI checks bank/source lineage, registered artifact hashes, the frozen bank protocol and exact outer B1 forecast reproduction. It fits both cutoff partitions using prediction-only inputs before reading finalized development truth for evaluation. Each invocation writes a separate `outputs/interval_comparisons/<source_run_id>/<comparison_id>/` bundle with fitted pool support/radii, all original B1 forecast rows and unchanged labels/masks, interval metrics, gate decisions, protocol, summary and hash manifest. Unsupported active intervals remain null; inactive lifecycle forecasts retain structural zero bounds. The source bank, original runs and active pointer remain unchanged.
+
+The full-data candidate supplies bounds for **108,452 development forecast rows** and passes **76 frozen checks**. December 2022 covers **38,173 / 43,132 scored labels (88.50%)**, with mean width **75.67 units** and width/actual ratio **1.4083**. August 2023 covers **39,191 / 44,315 (88.44%)**, with mean width **75.07 units** and ratio **1.3390**. Pooled coverage is **88.47%** over overlapping folds and is descriptive only. Both folds exceed the nominal 80% coverage: these are conservative empirical results, not evidence of exact 80% calibration or distribution-free coverage. The candidate remains inactive; model-specific earlier forecasts and validation would be required for M1/M1F/M2. Joint-path dependence and aggregate ranges require a separate declared method.
+
 ### Bottom-up point reconciliation
 
 Forecast now includes **Reconciled point totals** for total, business unit, family, SKU, region, family/region, channel, customer and region/channel. The product path is SKU within family within business unit, using the saved test row's assignments. Commercial dimensions remain attributes of each monthly leaf; they never create additional forecast rows. All five filters apply before aggregation. Groupings are alternative views and must not be added together.
