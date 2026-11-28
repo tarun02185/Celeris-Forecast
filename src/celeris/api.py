@@ -17,6 +17,7 @@ from .exceptions import POLICY as EXCEPTION_POLICY, base_exceptions, rank_except
 from .exports import EXPORT_KINDS, analytical_frame, export_package
 from .launch import resolve_launch_audit
 from .intervals import interval_metrics, load_interval_evidence
+from .joint_path_evidence import load_path_evidence, select_path_evidence, selected_path_metrics
 from .reconciliation import LEVELS, POLICY as RECONCILIATION_POLICY, Level, reconcile_selection
 from .scenarios import ScenarioRequest, ScenarioService, scenario_options, scenario_package
 from .procurement import ProcurementReview, list_reviews, load_review, options as procurement_options, save_review
@@ -83,6 +84,13 @@ def create_app(output=Path("outputs"), ui_directory=None):
             raise HTTPException(409, str(error))
 
     Run = Annotated[tuple, Depends(selected_run)]
+
+    def selected_window_length(window_length: int | None = None):
+        if window_length is not None and window_length not in {1, 3, 6, 12, 19}:
+            raise HTTPException(422, 'Window length must be 1, 3, 6, 12 or 19 months')
+        return window_length
+
+    WindowLength = Annotated[int | None, Depends(selected_window_length)]
     def query_filters(family: list[str] | None = Query(None), sku: list[str] | None = Query(None),
                       region: list[str] | None = Query(None), channel: list[str] | None = Query(None),
                       customer: list[str] | None = Query(None)):
@@ -380,6 +388,43 @@ def create_app(output=Path("outputs"), ui_directory=None):
             'rows': json.loads(rows.iloc[offset:offset + limit].to_json(orient='records', date_format='iso')),
             'total': len(rows), 'scope': filters.model_dump(), 'origin': origin, 'group_by': group_by,
             'scope_note': 'B1 development evidence only. Filters recompute coverage on original scored labels; the frozen full-cohort gate decision is unchanged. These intervals are not active future forecasts or aggregate quantiles.'}
+
+    def require_joint_paths(selected, comparison_id):
+        try:
+            return load_path_evidence(output, *selected, comparison_id)
+        except FileNotFoundError as error:
+            raise HTTPException(409, str(error))
+        except (ValueError, KeyError) as error:
+            raise HTTPException(422 if str(error).startswith('Invalid joint-path') else 409, str(error))
+
+    @app.get('/api/joint-paths')
+    def joint_paths(selected: Run, filters: Scope, joint_path_comparison_id: str | None = None,
+                    origin: Literal['2022-12', '2023-08'] | None = None,
+                    group_by: Literal['overall', 'horizon', 'family', 'region', 'actual_basis'] = 'overall',
+                    view: Literal['predictions', 'windows'] = 'predictions',
+                    window_length: WindowLength = None,
+                    limit: int = Query(20, ge=1, le=500), offset: int = Query(0, ge=0)):
+        try:
+            rows, summary, gates, bundle, info = require_joint_paths(selected, joint_path_comparison_id)
+        except HTTPException as error:
+            if joint_path_comparison_id is None and error.status_code == 409 and str(error.detail).startswith('No saved B1 joint-path'):
+                return {'run_id': selected[1]['run_id'], 'available': False, 'cacheable': False,
+                        'joint_path_comparison_id': None, 'reason': str(error.detail)}
+            raise
+        rows, windows = select_path_evidence(rows, bundle, filters, origin, window_length)
+        marginal, sums = selected_path_metrics(rows, windows, summary['policy'], group_by)
+        displayed = rows if view == 'predictions' else windows
+        serial = lambda frame: json.loads(frame.to_json(orient='records', date_format='iso'))
+        return {'run_id': selected[1]['run_id'], 'available': True, 'joint_path_comparison_id': info['comparison_id'],
+            'candidate_id': summary['candidate_id'], 'global_decision': summary['decision'],
+            'global_gate_count': summary['gates'], 'global_failed_gates': summary['failed_gates'],
+            'global_gates': serial(gates), 'global_sum_metrics': summary['sum_metrics'],
+            'global_marginal_metrics': summary['marginal_overall'], 'global_folds': summary['folds'],
+            'policy': summary['policy'], 'metrics': serial(marginal), 'window_metrics': serial(sums),
+            'rows': serial(displayed.iloc[offset:offset + limit]), 'total': len(displayed),
+            'scope': filters.model_dump(), 'origin': origin, 'group_by': group_by, 'view': view,
+            'window_length': window_length, 'planning_available': False, 'future_paths_available': False,
+            'scope_note': 'Inactive B1 development evidence. Selected metrics retain original masks; windows require every component in scope. Global gates and aggregate diagnostics always retain the full original population and are not recomputed by filters. Scored-component aggregates cannot validate missing full-population truth.'}
 
     @app.get("/api/prices")
     def prices(selected: Run, filters: Scope, limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)):
@@ -821,13 +866,34 @@ def create_app(output=Path("outputs"), ui_directory=None):
         _, manifest = selected
         return {"run_id": manifest["run_id"], "scope": "full_run", "artifacts": manifest["artifacts"]}
 
-    def prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level, interval_comparison_id):
+    def prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level, interval_comparison_id, joint_path_comparison_id, window_length):
         if kind not in EXPORT_KINDS:
             raise HTTPException(404, "Unknown analytical export")
         source, manifest = selected
-        detection, interval, view = None, None, {}
+        detection, interval, joint_path, view = None, None, None, {}
         try:
-            if kind in {'interval_predictions', 'interval_metrics'}:
+            if kind.startswith('joint_path_'):
+                leaves, summary, _, bundle, info = require_joint_paths(selected, joint_path_comparison_id)
+                leaves, windows = select_path_evidence(leaves, bundle, filters, origin, window_length)
+                marginal, sums = selected_path_metrics(leaves, windows, summary['policy'], group_by)
+                rows = {'joint_path_predictions': leaves, 'joint_path_windows': windows,
+                        'joint_path_metrics': marginal, 'joint_path_window_metrics': sums}[kind].copy()
+                rows.insert(0, 'run_id', manifest['run_id'])
+                view = {'model_id': 'B1'}
+                if origin:
+                    view['origin'] = origin
+                if kind == 'joint_path_metrics':
+                    view['group_by'] = group_by
+                if kind in {'joint_path_windows', 'joint_path_window_metrics'} and window_length:
+                    view['window_length'] = window_length
+                consumed = info['source_artifact_hashes']
+                joint_path = {'joint_path_comparison_id': info['comparison_id'],
+                    'joint_path_manifest_sha256': file_hash(bundle / 'manifest.json'),
+                    'joint_path_artifact_hashes': {a['relative_path']: a['sha256'] for a in info['artifacts']},
+                    'joint_path_policy': summary['policy'], 'global_joint_path_decision': summary['decision'],
+                    'global_joint_path_gate_count': summary['gates'], 'global_joint_path_failed_gates': summary['failed_gates'],
+                    'planning_available': False, 'future_paths_available': False}
+            elif kind in {'interval_predictions', 'interval_metrics'}:
                 rows, summary, bundle, info = require_intervals(selected, interval_comparison_id)
                 rows = scoped_intervals(rows, filters, origin)
                 if kind == 'interval_metrics':
@@ -869,7 +935,7 @@ def create_app(output=Path("outputs"), ui_directory=None):
                     view = {k: v for k, v in {"model_id": model_id, "origin": origin}.items() if v}
                 if kind == "metrics":
                     view["group_by"] = group_by
-            return export_package(kind, rows, source, manifest, filters, view, consumed, detection, interval)
+            return export_package(kind, rows, source, manifest, filters, view, consumed, detection, interval, joint_path)
         except ValueError as error:
             raise HTTPException(409, str(error))
 
@@ -878,8 +944,9 @@ def create_app(output=Path("outputs"), ui_directory=None):
                        origin: Literal["2022-12", "2023-08"] | None = None, detector: str | None = None,
                        classification: Literal["error", "real_event", "uncertain"] | None = None, detection_id: str | None = None,
                        group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall", level: Level = 'family',
-                       interval_comparison_id: str | None = None):
-        metadata, _ = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level, interval_comparison_id)
+                       interval_comparison_id: str | None = None, joint_path_comparison_id: str | None = None,
+                       window_length: WindowLength = None):
+        metadata, _ = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level, interval_comparison_id, joint_path_comparison_id, window_length)
         return metadata
 
     @app.get("/api/export/{kind}")
@@ -888,10 +955,11 @@ def create_app(output=Path("outputs"), ui_directory=None):
                detector: str | None = None, classification: Literal["error", "real_event", "uncertain"] | None = None,
                detection_id: str | None = None,
                group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall", level: Level = 'family',
-               interval_comparison_id: str | None = None):
+               interval_comparison_id: str | None = None, joint_path_comparison_id: str | None = None,
+               window_length: WindowLength = None):
         path, manifest = selected
         if scope == "current_filters" and kind != "submission":
-            metadata, content = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level, interval_comparison_id)
+            metadata, content = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level, interval_comparison_id, joint_path_comparison_id, window_length)
             return Response(content, media_type="application/zip", headers={
                 "Content-Disposition": f'attachment; filename="{kind}_{manifest["run_id"]}_selection.zip"',
                 "X-Celeris-Run": manifest["run_id"], "X-Export-Scope": "current_filters",

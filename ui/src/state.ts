@@ -28,10 +28,12 @@ export function changeQuery(values: Record<string, string | string[] | null>, re
   const runChanged = 'run_id' in values && values.run_id !== url.searchParams.get('run_id') && (url.searchParams.has('run_id') || values.run_id === null);
   if (runChanged || filters.some(key => key in values)) url.searchParams.delete('reconciliation_page');
   if (runChanged || 'origin' in values || filters.some(key => key in values)) url.searchParams.delete('interval_page');
+  if (runChanged || 'origin' in values || filters.some(key => key in values)) url.searchParams.delete('joint_path_page');
   if (runChanged || 'event_population' in values || filters.some(key => key in values)) url.searchParams.delete('event_page');
   if (runChanged) {
     url.searchParams.delete('detection_id'); url.searchParams.delete('launch_audit_id'); url.searchParams.delete('issue_id');
     url.searchParams.delete('interval_comparison_id');
+    url.searchParams.delete('joint_path_comparison_id');
     url.searchParams.delete('scenario_id');
     url.searchParams.delete('procurement_review_id');
     url.searchParams.delete('event_calendar_id');
@@ -57,6 +59,7 @@ export function apiUrl(endpoint: string, params: URLSearchParams, scoped = true,
   if ((endpoint === 'exceptions' || endpoint === 'drivers' || endpoint === 'anomalies' || (endpoint.startsWith('anomalies/') && endpoint !== 'anomalies/timeline')) && params.has('detection_id')) query.set('detection_id', params.get('detection_id')!);
   if (endpoint.startsWith('launch-support') && params.has('launch_audit_id')) query.set('launch_audit_id', params.get('launch_audit_id')!);
   if (endpoint === 'intervals' && params.has('interval_comparison_id')) query.set('interval_comparison_id', params.get('interval_comparison_id')!);
+  if (endpoint === 'joint-paths' && params.has('joint_path_comparison_id')) query.set('joint_path_comparison_id', params.get('joint_path_comparison_id')!);
   if (endpoint.startsWith('event-calendar') && params.has('event_calendar_id')) query.set('event_calendar_id', params.get('event_calendar_id')!);
   if (scoped) for (const key of filters) for (const value of params.getAll(key)) query.append(key, value);
   for (const [key, value] of Object.entries(extra)) if (value) query.set(key, value);
@@ -83,6 +86,8 @@ export function useApi<T = Row>(url: string | null) {
       if (launchAudit && value.launch_audit_id !== launchAudit) throw new Error('Launch evidence bundle mismatch. Reload this workspace.');
       const intervalComparison = new URL(url, window.location.origin).searchParams.get('interval_comparison_id');
       if (intervalComparison && value.interval_comparison_id !== intervalComparison) throw new Error('Interval comparison mismatch. Reload this workspace.');
+      const jointPathComparison = new URL(url, window.location.origin).searchParams.get('joint_path_comparison_id');
+      if (jointPathComparison && value.joint_path_comparison_id !== jointPathComparison) throw new Error('Joint-path comparison mismatch. Reload this workspace.');
       const eventCalendar = new URL(url, window.location.origin).searchParams.get('event_calendar_id');
       if (eventCalendar && value.event_calendar_id !== eventCalendar) throw new Error('Event calendar mismatch. Reload this workspace.');
       if (!controller.signal.aborted) {
@@ -91,7 +96,8 @@ export function useApi<T = Row>(url: string | null) {
         const launchPinned = !value.launch_audit_id || launchAudit === value.launch_audit_id;
         const intervalPinned = !value.interval_comparison_id || intervalComparison === value.interval_comparison_id;
         const eventPinned = !value.event_calendar_id || eventCalendar === value.event_calendar_id;
-        if (pinned && detectionPinned && launchPinned && intervalPinned && eventPinned && value.cacheable !== false) { if (cache.size > 120) cache.delete(cache.keys().next().value!); cache.set(url, value); }
+        const jointPathPinned = !value.joint_path_comparison_id || jointPathComparison === value.joint_path_comparison_id;
+        if (pinned && detectionPinned && launchPinned && intervalPinned && eventPinned && jointPathPinned && value.cacheable !== false) { if (cache.size > 120) cache.delete(cache.keys().next().value!); cache.set(url, value); }
         setState({ key: url, data: value });
       }
     }).catch(error => { if (!controller.signal.aborted) setState({ key: url, error: error.message }); });

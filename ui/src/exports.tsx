@@ -4,6 +4,8 @@ import { apiUrl, changeQuery, filters, number, useApi } from './state';
 import { reconciliationLevel, reconciliationLevels } from './reconciliation';
 
 const kinds: Record<string, string> = {
+  joint_path_predictions: 'B1 development path quantiles', joint_path_windows: 'B1 development path windows',
+  joint_path_metrics: 'B1 path marginal metrics', joint_path_window_metrics: 'B1 path window metrics',
   interval_predictions: 'B1 development intervals', interval_metrics: 'B1 interval validation metrics',
   reconciliation: 'Reconciled point totals',
   forecast: 'Analytical forecast', cleaned_history: 'Development cleaned history',
@@ -16,12 +18,15 @@ export function AnalyticalExports({ params }: { params: URLSearchParams }) {
   const kind = Object.hasOwn(kinds, selected) ? selected : 'forecast';
   const backtest = ['metrics', 'backtest_predictions'].includes(kind);
   const intervals = ['interval_predictions', 'interval_metrics'].includes(kind);
+  const jointPaths = kind.startsWith('joint_path_');
   const extra = {
+    joint_path_comparison_id: jointPaths ? params.get('joint_path_comparison_id') || '' : '',
+    window_length: ['joint_path_windows', 'joint_path_window_metrics'].includes(kind) ? params.get('joint_path_window') || '3' : '',
     interval_comparison_id: intervals ? params.get('interval_comparison_id') || '' : '',
     level: kind === 'reconciliation' ? reconciliationLevel(params) : '',
-    model_id: intervals ? 'B1' : backtest ? params.get('model') || '' : '',
-    origin: backtest || intervals ? params.get('origin') || (params.get('tab') === 'accuracy' ? '2023-08' : '') : '',
-    group_by: kind === 'metrics' || kind === 'interval_metrics' ? params.get('group_by') || 'overall' : '',
+    model_id: intervals || jointPaths ? 'B1' : backtest ? params.get('model') || '' : '',
+    origin: backtest || intervals || jointPaths ? params.get('origin') || (params.get('tab') === 'accuracy' ? '2023-08' : '') : '',
+    group_by: ['metrics', 'interval_metrics', 'joint_path_metrics'].includes(kind) ? params.get('group_by') || 'overall' : '',
     detector: kind === 'expert_anomalies' ? params.get('detector') || '' : '',
     classification: kind === 'expert_anomalies' ? params.get('classification') || '' : '',
     detection_id: kind === 'expert_anomalies' ? params.get('detection_id') || '' : '',
@@ -47,10 +52,12 @@ export function AnalyticalExports({ params }: { params: URLSearchParams }) {
       <a className="button primary" href={apiUrl('export/' + kind, params, true, {
         ...extra, scope: 'current_filters', run_id: preview.data.run_id, detection_id: preview.data.detection_id || '',
         interval_comparison_id: preview.data.interval_comparison_id || '',
+        joint_path_comparison_id: preview.data.joint_path_comparison_id || '',
       })}><Download size={16}/>Download selected CSV + metadata</a>
       <details><summary>Selection integrity</summary><dl><dt>Saved run</dt><dd className="mono hash">{preview.data.run_id}</dd>
         {preview.data.detection_id && <><dt>Detector bundle</dt><dd className="mono hash">{preview.data.detection_id}</dd></>}
         {preview.data.interval_comparison_id && <><dt>Interval comparison</dt><dd className="mono hash">{preview.data.interval_comparison_id}</dd></>}
+        {preview.data.joint_path_comparison_id && <><dt>Joint-path comparison</dt><dd className="mono hash">{preview.data.joint_path_comparison_id}</dd></>}
         <dt>CSV SHA-256</dt><dd className="mono hash">{preview.data.csv_sha256}</dd></dl></details>
     </div>}</Status>
   </section>;

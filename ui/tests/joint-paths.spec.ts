@@ -1,0 +1,74 @@
+import { test, expect } from '@playwright/test';
+
+test('joint paths load on demand with frozen rejection, selected windows and pinned export', async ({ page, request }) => {
+  const calls: string[] = [];
+  page.on('request', req => { if (req.url().includes('/api/joint-paths?')) calls.push(req.url()); });
+  await page.goto('/planning?tab=accuracy&region=India&origin=2023-08&group_by=horizon&model=M1');
+  await expect(page.getByRole('button', { name: 'Show joint-path evidence', exact: true })).toBeVisible();
+  expect(calls).toHaveLength(0);
+  await page.getByRole('button', { name: 'Show joint-path evidence', exact: true }).click();
+  await expect(page).toHaveURL(/joint_path_comparison_id=/);
+  const comparison = new URL(page.url()).searchParams.get('joint_path_comparison_id');
+  await expect(page.getByText('Joint-path candidate rejected.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Selected B1 path marginal metrics' }).locator('tbody tr')).toHaveCount(19);
+  const rows = page.getByRole('table', { name: 'Saved B1 joint-path evidence' });
+  await expect(rows.locator('tbody tr')).toHaveCount(20);
+  await expect(rows).toContainText('Sample P50');
+  await page.getByLabel('Path evidence view', { exact: true }).selectOption('windows');
+  await page.getByLabel('Protection window months', { exact: true }).selectOption('6');
+  await expect(rows).toContainText('Start horizon');
+  await page.getByRole('button', { name: 'Next joint-path page' }).click();
+  await expect(page).toHaveURL(/joint_path_page=1/);
+  const exportButton = page.getByRole('button', { name: 'Export path window metrics', exact: true });
+  await exportButton.click();
+  const link = page.getByRole('link', { name: 'Download selected CSV + metadata', exact: true });
+  await expect(link).toBeVisible();
+  const href = (await link.getAttribute('href'))!;
+  expect(href).toContain('joint_path_comparison_id=' + comparison);
+  expect(href).toContain('window_length=6');
+  expect(href).toContain('model_id=B1');
+  expect(href).not.toContain('joint_path_page');
+  const preview = await (await request.get(href.replace('/export/', '/export-preview/'))).json();
+  expect(preview.row_count).toBe(1);
+  expect(preview.global_joint_path_decision).toBe('rejected_development_gates');
+  const download = page.waitForEvent('download');
+  await link.click(); await (await download).saveAs('../outputs/ui-joint-path-window-metrics.zip');
+  await page.keyboard.press('Escape');
+  await expect(exportButton).toBeFocused();
+  await page.getByRole('combobox', { name: 'Origin', exact: true }).selectOption('2022-12');
+  await expect(page).not.toHaveURL(/joint_path_page=/);
+  await expect(page.getByRole('table', { name: 'Selected B1 path marginal metrics' })).toContainText('Dec 2022');
+  await page.goBack();
+  await expect(page).toHaveURL(/joint_path_page=1/);
+  await page.getByText('Frozen full-population gates and aggregate truth', { exact: true }).click();
+  await expect(page.getByRole('table', { name: 'Failed full-population joint-path gates' }).locator('tbody tr')).toHaveCount(18);
+  await expect(page.getByRole('table', { name: 'Full-population path aggregate validation' })).toContainText('scored_components');
+});
+
+test('joint path mobile empty scopes preserve the global decision and export headers', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/planning?tab=accuracy&joint_paths=show&customer=No-such-customer');
+  await expect(page.getByRole('heading', { name: 'No joint-path evidence matches this selection.', exact: true })).toBeVisible();
+  await expect(page.getByText('Joint-path candidate rejected.', { exact: true })).toBeVisible();
+  await page.getByRole('heading', { name: 'B1 joint-path validation', exact: true }).scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: '../outputs/ui-joint-path-mobile.png' });
+  await page.getByRole('button', { name: 'Export path evidence', exact: true }).click();
+  await expect(page.getByText('No rows match this selection. The download includes CSV headers and the selection metadata.', { exact: true })).toBeVisible();
+});
+
+test('joint path deep links retain pages and pins until deliberate run change', async ({ page }) => {
+  const comparison = '20261128T195310802345Z_5ba32819';
+  await page.goto('/planning?tab=accuracy&joint_paths=show&joint_path_page=2&joint_path_comparison_id=' + comparison);
+  await expect(page).toHaveURL(/run_id=/);
+  await expect(page).toHaveURL(/joint_path_page=2/);
+  await expect(page.getByText('Joint-path candidate rejected.', { exact: true })).toBeVisible();
+  await page.getByText('Change run', { exact: true }).click();
+  await page.getByLabel('Saved run ID').fill('20261128T063047Z_378d95e8');
+  await page.getByRole('button', { name: 'Open saved run', exact: true }).click();
+  await expect(page).not.toHaveURL(/joint_path_comparison_id=/);
+  await expect(page).not.toHaveURL(/joint_path_page=/);
+  await expect(page.getByText('No saved B1 joint-path comparison for this run.', { exact: true })).toBeVisible();
+  await page.goto('/planning?tab=accuracy&joint_paths=show&joint_path_comparison_id=absent');
+  await expect(page.getByRole('alert')).toContainText('No saved B1 joint-path comparison for this run.');
+});

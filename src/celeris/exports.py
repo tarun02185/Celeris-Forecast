@@ -12,7 +12,12 @@ from .stockouts import filter_stockouts
 from .storage import file_hash, validate_artifacts
 
 EXPORT_KINDS = {"cleaned_history", "forecast", "backtest_predictions", "metrics", "quality_issues", "expert_anomalies", "reconciliation", "interval_predictions", "interval_metrics"}
+EXPORT_KINDS.update({'joint_path_predictions', 'joint_path_windows', 'joint_path_metrics', 'joint_path_window_metrics'})
 SCOPE_NOTES = {
+    'joint_path_predictions': 'Inactive B1 development joint-path quantiles with unchanged original forecasts, labels and masks. B1 point is not sample P50. All matching leaves; no future ranges or procurement.',
+    'joint_path_windows': 'Saved rolling development windows with every component inside the selected commercial scope. Missing/ineligible actual components make window truth unknown. Quantiles sum within samples first. Original full-cohort rejection is unchanged.',
+    'joint_path_metrics': 'Marginal metrics recomputed on selected original B1 development scoring labels. Frozen global gates/decision remain unchanged; no production uncertainty or procurement is enabled.',
+    'joint_path_window_metrics': 'Window metrics recomputed on complete selected windows with all original measured scoring components. Unknown truth remains excluded from coverage with explicit counts. Full-population aggregate diagnostics are separate and never replaced by partial totals.',
     'interval_predictions': 'Saved B1 development interval candidate with original points, labels and scoring masks; commercial assignments are frozen at the issue origin. Unsupported bounds remain null. No active future intervals, aggregate quantiles or model promotion.',
     'interval_metrics': 'Coverage and width recomputed per origin on selected original B1 development scoring populations. Missing intervals count as uncovered in coverage; coverage_on_available is separate. Frozen full-cohort gates remain unchanged. No active future intervals or aggregate quantiles.',
     'reconciliation': 'Monthly bottom-up totals for the selected level and commercial scope. Each original test row contributes once per level. Continuous points and sums of rounded leaf units are separate; missing revenue remains unknown. Levels are alternative views, not additive to one another. No aggregate quantiles are available.',
@@ -86,7 +91,7 @@ def analytical_frame(kind, source, manifest, filters, model_id=None, origin=None
     return rows, consumed
 
 
-def export_package(kind, rows, source, manifest, filters, view_filters, consumed, detection=None, interval=None):
+def export_package(kind, rows, source, manifest, filters, view_filters, consumed, detection=None, interval=None, joint_path=None):
     csv = rows.copy()
     for column in csv:
         if pd.api.types.is_datetime64_any_dtype(csv[column]):
@@ -112,6 +117,8 @@ def export_package(kind, rows, source, manifest, filters, view_filters, consumed
         metadata['interval_artifact_hashes'] = interval['artifact_hashes']
         metadata['interval_policy'] = interval['policy']
         metadata['global_interval_decision'] = interval['global_decision']
+    if joint_path:
+        metadata.update(joint_path)
     content = BytesIO()
     with ZipFile(content, "w", compression=ZIP_DEFLATED, compresslevel=1) as archive:
         for name, value in [(kind + ".csv", data), ("metadata.json", json.dumps(metadata, indent=2, sort_keys=True, allow_nan=False).encode("utf-8") + b"\n")]:

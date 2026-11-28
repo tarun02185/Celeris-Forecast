@@ -10,6 +10,7 @@ import { apiUrl, changeQuery, month, money, number, percent, useApi, workspace, 
 import { rangeError, timelineWindow } from './timeline';
 import { Reconciliation } from './reconciliation';
 import { IntervalEvidence } from './intervals';
+import { JointPathEvidence } from './jointPaths';
 import { ScenarioDownload } from './scenarios';
 import { ProcurementDownload } from './procurement';
 import { EventCalendar, EventCalendarDownload } from './eventCalendar';
@@ -189,7 +190,7 @@ export function Accuracy({ params, manifest }: { params: URLSearchParams; manife
       { key: 'wape', label: 'WAPE', numeric: true, render: r => percent(r.wape) }, { key: 'bias', label: 'Bias', numeric: true, render: r => percent(r.bias) }, { key: 'mae', label: 'MAE · units', numeric: true, render: r => number(r.mae) },
       { key: 'n', label: 'Scored labels', numeric: true, render: r => number(r.n) }, { key: 'scoring_coverage', label: 'Coverage', numeric: true, render: r => percent(r.scoring_coverage) }, { key: 'series_n', label: 'Series', numeric: true, render: r => number(r.series_n) },
     ]}/> : result.data && <Empty text="No evaluable observations match this selection."/>}</Status>
-  </Panel><IntervalEvidence params={params}/></>;
+  </Panel><IntervalEvidence params={params}/><JointPathEvidence params={params}/></>;
 }
 
 export function Evidence({ params, tab, openEvidence }: { params: URLSearchParams; tab: string; openEvidence: OpenEvidence }) {
