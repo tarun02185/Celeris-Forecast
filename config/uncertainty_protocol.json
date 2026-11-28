@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "purpose": "audit saved out-of-time residual availability; no interval fitting or promotion",
+  "development_origins": ["2022-12", "2023-08"],
+  "horizons": 19,
+  "forecast_source": "only saved backtest_prediction rows from strictly earlier development origins; never refit or inner-validation predictions",
+  "label_source": "rebuild raw-load snapshots at each calibration cutoff using the existing load-asof and inventory-next-month policy; never reuse finalized backtest actuals or scoring masks as calibration labels",
+  "measured_basis": ["known_requested", "shipment_proxy"],
+  "eligibility": "target month at or before cutoff; origin-available eligible finite nonnegative measured label; prior forecast not inactive_lifecycle; observed zero is valid",
+  "residual": "origin-available target value minus saved nonnegative continuous prediction; retain model, issue origin, target month and horizon",
+  "marginal_support": "report eligible rows, series and distinct prior origins separately for every model and horizon; nonzero support is not calibration approval",
+  "series_path": "all 19 horizons eligible for the same model, prior origin, SKU and region; no filling missing months or stitching different origins",
+  "joint_path": "one shared prior origin with a complete series path for every SKU-region in the current model's saved forecast population; no independent resampling or dropping unsupported series",
+  "decision": "zero prior complete joint paths means unavailable_from_saved_backtests; otherwise requires_separately_predeclared_calibration_and_validation",
+  "limitations": "overlapping origins and pooled series are dependent; counts do not establish effective sample size, tail calibration, coverage or exchangeability; no P10/P50/P90 is produced",
+  "immutability": "write a new separate audit bundle; preserve all source files, scoring populations, submissions and the active pointer",
+  "locked_evaluation": "April 2025 through October 2026 remains locked; no final refit, model selection or activation",
+  "scope_exclusion": "DishTS and all normalization variants remain permanently on hold"
+}
