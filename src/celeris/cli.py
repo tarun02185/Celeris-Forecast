@@ -57,7 +57,7 @@ def main():
     intervals.add_argument("--run-id")
     intervals.add_argument("--bank-id", required=True)
     intervals.add_argument("--protocol", type=Path, default=Path("config/interval_protocol.json"))
-    serve = sub.add_parser("serve", help="Start the read-only local API")
+    serve = sub.add_parser("serve", help="Start local analytics and isolated planning jobs")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--ui", type=Path, help="Serve a built local UI, for example ui/dist")

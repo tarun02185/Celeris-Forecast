@@ -1,10 +1,11 @@
-"""Read-only, run-pinned analytical API. No model fits in request handlers."""
+"""Run-pinned analytics and isolated local planning jobs. No model fits in handlers."""
+from contextlib import asynccontextmanager
 import json
 from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 import pandas as pd
 from pydantic import BaseModel
@@ -16,6 +17,7 @@ from .exports import EXPORT_KINDS, analytical_frame, export_package
 from .launch import resolve_launch_audit
 from .intervals import interval_metrics, load_interval_evidence
 from .reconciliation import LEVELS, POLICY as RECONCILIATION_POLICY, Level, reconcile_selection
+from .scenarios import ScenarioRequest, ScenarioService, scenario_options, scenario_package
 from .stockouts import filter_stockouts, load_stockouts, stockout_summary, stockout_timeline
 from .storage import file_hash, read_catalog, resolve_run, validate_artifacts
 
@@ -45,7 +47,30 @@ def records(cursor):
 
 def create_app(output=Path("outputs"), ui_directory=None):
     output = Path(output).resolve()
-    app = FastAPI(title="Celeris analytical API", version="0.1.0")
+    scenario_service = ScenarioService(output)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        if scenario_service.database.is_file():
+            scenario_service.start()
+        try:
+            yield
+        finally:
+            import asyncio
+            await asyncio.to_thread(scenario_service.close)
+
+    app = FastAPI(title="Celeris analytical API", version="0.1.0", lifespan=lifespan)
+    app.state.scenarios = scenario_service
+
+    @app.middleware('http')
+    async def same_origin_planning(request, call_next):
+        if request.method in {'POST', 'PUT', 'PATCH', 'DELETE'}:
+            origin = request.headers.get('origin')
+            expected = f'{request.url.scheme}://{request.url.netloc}'
+            if ((origin is not None and origin != expected)
+                    or request.headers.get('sec-fetch-site') == 'cross-site'):
+                return JSONResponse({'detail': 'Planning requests must come from the same local origin.'}, status_code=403)
+        return await call_next(request)
 
     def selected_run(run_id: str | None = None):
         try:
@@ -74,6 +99,88 @@ def create_app(output=Path("outputs"), ui_directory=None):
     @app.get("/api/run")
     def run(selected: Run):
         return selected[1]
+
+    def scenario_error(error):
+        if isinstance(error, FileNotFoundError):
+            return HTTPException(404, str(error))
+        return HTTPException(409, str(error))
+
+    def check_scenario(scenario_id, run_id):
+        job = scenario_service.get(scenario_id)
+        if run_id is not None and job['base_run_id'] != run_id:
+            raise ValueError('Scenario belongs to another saved run')
+        return job
+
+    @app.get('/api/scenarios/options')
+    def scenarios_options(selected: Run):
+        try:
+            return scenario_options(output, selected[1]['run_id'])
+        except (ValueError, FileNotFoundError) as error:
+            raise scenario_error(error)
+
+    @app.post('/api/scenarios', status_code=202)
+    def create_scenario(request: ScenarioRequest):
+        try:
+            return scenario_service.submit(request)
+        except (ValueError, FileNotFoundError) as error:
+            raise scenario_error(error)
+
+    @app.get('/api/scenarios')
+    def scenarios(selected: Run, limit: int = Query(20, ge=1, le=100)):
+        return {'run_id': selected[1]['run_id'], 'jobs': scenario_service.list(selected[1]['run_id'], limit), 'cacheable': False}
+
+    @app.get('/api/scenarios/{scenario_id}')
+    def scenario_status(scenario_id: str, run_id: str | None = None):
+        try:
+            return check_scenario(scenario_id, run_id)
+        except (ValueError, FileNotFoundError) as error:
+            raise scenario_error(error)
+
+    @app.post('/api/scenarios/{scenario_id}/retry', status_code=202)
+    def retry_scenario(scenario_id: str, run_id: str | None = None):
+        try:
+            check_scenario(scenario_id, run_id)
+            return scenario_service.retry(scenario_id)
+        except (ValueError, FileNotFoundError) as error:
+            raise scenario_error(error)
+
+    @app.get('/api/scenarios/{scenario_id}/result')
+    def scenario_result(scenario_id: str, run_id: str | None = None,
+                        limit: int = Query(20, ge=1, le=500), offset: int = Query(0, ge=0)):
+        try:
+            job = check_scenario(scenario_id, run_id)
+            _, path, info = scenario_service.result(scenario_id)
+            rows = pd.read_parquet(path / 'scenario_forecast.parquet')
+            summary = json.loads((path / 'summary.json').read_text(encoding='utf-8'))
+            monthly = rows.groupby('month', sort=True).agg(baseline_point=('baseline_point', 'sum'),
+                scenario_point=('scenario_point', 'sum'), point_delta=('point_delta', 'sum')).reset_index()
+            macro = pd.read_parquet(path / 'scenario_macro.parquet')
+            return {'run_id': job['base_run_id'], 'scenario_id': scenario_id, 'summary': summary, 'request': job['request'],
+                'rows': json.loads(rows.iloc[offset:offset + limit].to_json(orient='records', date_format='iso')),
+                'total': len(rows), 'monthly': json.loads(monthly.to_json(orient='records', date_format='iso')),
+                'macro': json.loads(macro.to_json(orient='records', date_format='iso')), 'manifest_sha256': job['output_sha256'],
+                'source_artifact_hashes': info['source_artifact_hashes']}
+        except (ValueError, FileNotFoundError) as error:
+            raise scenario_error(error)
+
+    @app.get('/api/scenarios/{scenario_id}/export-preview')
+    def scenario_export_preview(scenario_id: str, run_id: str | None = None):
+        try:
+            check_scenario(scenario_id, run_id)
+            return scenario_package(scenario_service, scenario_id)[0]
+        except (ValueError, FileNotFoundError) as error:
+            raise scenario_error(error)
+
+    @app.get('/api/scenarios/{scenario_id}/export')
+    def scenario_export(scenario_id: str, run_id: str | None = None):
+        try:
+            job = check_scenario(scenario_id, run_id)
+            _, content = scenario_package(scenario_service, scenario_id)
+            return Response(content, media_type='application/zip', headers={
+                'Content-Disposition': f'attachment; filename="scenario_{scenario_id}.zip"',
+                'X-Celeris-Run': job['base_run_id'], 'X-Export-Scope': 'frozen_scenario'})
+        except (ValueError, FileNotFoundError) as error:
+            raise scenario_error(error)
 
     @app.get("/api/filters")
     def filter_options(selected: Run, filters: Scope):
