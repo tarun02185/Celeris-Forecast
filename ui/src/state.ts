@@ -17,12 +17,19 @@ export function navigate(url: URL, replace = false) {
 }
 export function changeQuery(values: Record<string, string | string[] | null>, replace = false) {
   const url = new URL(window.location.href);
-  if ('run_id' in values || filters.some(key => key in values)) url.searchParams.delete('reconciliation_page');
-  if ('run_id' in values || 'origin' in values || filters.some(key => key in values)) url.searchParams.delete('interval_page');
-  if ('run_id' in values || 'event_population' in values || filters.some(key => key in values)) url.searchParams.delete('event_page');
+  // Notify before navigation mounts the dialog and moves focus. Panel export
+  // controls use this shared URL path without going through App.open().
+  if (typeof values.drawer === 'string' && ['downloads', 'evidence'].includes(values.drawer)
+      && !['downloads', 'evidence'].includes(url.searchParams.get('drawer') || '')) {
+    window.dispatchEvent(new CustomEvent('celeris:drawer-open', { detail: document.activeElement }));
+  }
   // Initial active-run pinning must retain explicit evidence IDs from a deep
   // link. Only a deliberate change from an existing run clears its evidence.
-  if ('run_id' in values && values.run_id !== url.searchParams.get('run_id') && (url.searchParams.has('run_id') || values.run_id === null)) {
+  const runChanged = 'run_id' in values && values.run_id !== url.searchParams.get('run_id') && (url.searchParams.has('run_id') || values.run_id === null);
+  if (runChanged || filters.some(key => key in values)) url.searchParams.delete('reconciliation_page');
+  if (runChanged || 'origin' in values || filters.some(key => key in values)) url.searchParams.delete('interval_page');
+  if (runChanged || 'event_population' in values || filters.some(key => key in values)) url.searchParams.delete('event_page');
+  if (runChanged) {
     url.searchParams.delete('detection_id'); url.searchParams.delete('launch_audit_id'); url.searchParams.delete('issue_id');
     url.searchParams.delete('interval_comparison_id');
     url.searchParams.delete('scenario_id');

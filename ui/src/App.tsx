@@ -31,6 +31,14 @@ export default function App() {
   const drawer = params.get('drawer');
   const overlay = drawer === 'downloads' || drawer === 'evidence' ? drawer : localDrawer;
   const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const rememberOpener = (event: Event) => {
+      const element = (event as CustomEvent).detail;
+      if (element instanceof HTMLElement && element !== document.body) opener.current = element;
+    };
+    window.addEventListener('celeris:drawer-open', rememberOpener);
+    return () => window.removeEventListener('celeris:drawer-open', rememberOpener);
+  }, []);
   const downloadsButton = useRef<HTMLButtonElement>(null);
   const [runInput, setRunInput] = useState('');
   const pinned = !!params.get('run_id') && run.data?.run_id === params.get('run_id');
