@@ -37,7 +37,7 @@ The Anaconda interpreter supplies Python 3.12.7; project packages live in `.venv
 
 ## Portable provisional run packages
 
-Package one saved run and a clean, committed source snapshot without retraining or changing the workspace's active run:
+With Git available, package one saved run and a clean, committed source snapshot without retraining or changing the workspace's active run:
 
 ```powershell
 & ./.venv/Scripts/python.exe -m celeris.cli package-run --run-id 20261128T054046Z_bb7e304e --destination outputs/packages/b1-checkpoint.zip
@@ -50,6 +50,8 @@ The ZIP contains the committed Python/UI source, tests, configuration, both lock
 Verification streams every member's hash, checks the exact inventory and original artifact registrations, and validates the submission against saved forecast points, rounding, test keys and lifecycle. Historical target tables are copied and hashed as opaque files, not decoded for evaluation. Unsafe paths, symlinks, case-colliding names, altered provenance and unsupported final-release claims are rejected. Packages publish only after verification and never overwrite an existing destination. Restoration verifies before writing and requires a new directory; its local active pointer selects the packaged run and cannot change the originating workspace. Hashes establish integrity, not publisher authenticity.
 
 Local `docs/`, input ZIP/PDFs, environments, built UI, separate evidence bundles and the planning database are excluded. Saved run artifacts themselves contain supplied data and original evidence; the package is not redacted. Missing standalone event/interval/anomaly/scenario/procurement evidence remains explicitly unavailable after restore. Install dependencies and rebuild the UI using `RESTORE.txt`; cached or network-accessible dependencies are required. These are **provisional checkpoint packages**, not the final submission package or a Gate C/D pass. Champion-policy freeze, locked evaluation/refit, validated future joint paths and final release acceptance remain open. DishTS remains excluded.
+
+**Rehearsal, 29 November 2026:** package `outputs/packages/b1-checkpoint.zip` pins source commit `49c31db` and original run `20261128T054046Z_bb7e304e`. Its 156 hashed payload files occupy 84,882,388 compressed bytes; ZIP SHA-256 is `158eae631a2547aaf0881957104681e58c3c6c598f048d98abafea9fd1bd24e1`. Restoration into `outputs/rehearsals/b1-checkpoint` preserved all payload hashes and the exact 58,219-row submission. The source implementation and the independently restored environment each pass all 255 Python tests. A separate Python 3.12.7 environment and fresh UI dependency directory installed from existing local caches with `uv sync --frozen --offline` and `npm ci --offline` (uv 0.13.10, Node 24.19.0, npm 11.17.0); both lockfiles stayed unchanged. The restored production UI build, CLI validation and full submission export pass. Seven Edge smoke checks cover the four workspaces, local fonts and no page overflow at 1440/1023/390 px, with no JavaScript errors. This uses local caches, not a network-only clean-machine installation or a full model refit. All 148 protected original run/pointer files remain byte-identical; both original M1/M1F submissions still validate. Evidence: `outputs/package-verification.json`; screenshot: `outputs/rehearsals/ui-package-rehearsal-mobile.png`. Generated packages and environments remain ignored.
 
 ## Local control tower
 
