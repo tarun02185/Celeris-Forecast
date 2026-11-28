@@ -8,6 +8,7 @@ import { LaunchEvidence } from './lifecycle';
 import { StockoutEvidence } from './stockouts';
 import { apiUrl, changeQuery, month, money, number, percent, useApi, workspace, type Row } from './state';
 import { rangeError, timelineWindow } from './timeline';
+import { Reconciliation } from './reconciliation';
 
 export type OpenEvidence = (id: string, element: HTMLElement) => void;
 const pageNumber = (params: URLSearchParams) => Math.max(0, Math.floor(Number(params.get('page')) || 0));
@@ -160,6 +161,7 @@ export function Forecast({ params, manifest }: { params: URLSearchParams; manife
   const submission = manifest.artifacts.find((a: Row) => a.artifact_kind === 'submission');
   return <><div className="notice"><span><strong>B1 provisional point forecast.</strong> Ranges, launch ramps and scenario effects are not yet validated.</span><a className="button primary" href={apiUrl('export/submission', params, false)}><Download size={16}/>Full submission · {number(submission?.row_count)} rows</a></div>
     <Status {...overview}>{overview.data && (overview.data.forecast.length ? <Timeline overview={overview.data}/> : <Empty text="This selection has no test rows in the forecast window."/>)}</Status>
+    <Reconciliation params={params}/>
     <Panel title="Forecast detail" note="Analytical points retain precision. Official export rounds half up; full submission ignores filters."><Status {...forecast}>{forecast.data?.rows.length ? <><DataTable caption="Forecast details" rows={forecast.data.rows} columns={[
       { key: 'month', label: 'Month', render: r => month(r.month) }, { key: 'sku_id', label: 'SKU' }, { key: 'region', label: 'Region' }, { key: 'point', label: 'Point units', numeric: true, render: r => number(r.point) },
       { key: 'forecast_integer', label: 'Export units', numeric: true, render: r => number(r.forecast_integer) }, { key: 'revenue_estimate_usd', label: 'Estimated USD', numeric: true, render: r => number(r.revenue_estimate_usd) }, { key: 'fallback_reason', label: 'Forecast basis' },

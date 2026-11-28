@@ -14,6 +14,7 @@ from .driver_analysis import macro_associations
 from .exceptions import POLICY as EXCEPTION_POLICY, base_exceptions, rank_exceptions, signal_items
 from .exports import EXPORT_KINDS, analytical_frame, export_package
 from .launch import resolve_launch_audit
+from .reconciliation import LEVELS, POLICY as RECONCILIATION_POLICY, Level, reconcile_selection
 from .stockouts import filter_stockouts, load_stockouts, stockout_summary, stockout_timeline
 from .storage import file_hash, read_catalog, resolve_run, validate_artifacts
 
@@ -199,6 +200,20 @@ def create_app(output=Path("outputs"), ui_directory=None):
     def quality(selected: Run):
         path, manifest = selected
         return {"run_id": manifest["run_id"], "scope": "full_run", **json.loads((path / "quality_report.json").read_text(encoding="utf-8"))}
+
+    @app.get("/api/reconciliation")
+    def reconciliation(selected: Run, filters: Scope, level: Level = 'family',
+                       limit: int = Query(20, ge=1, le=500), offset: int = Query(0, ge=0)):
+        source, manifest = selected
+        try:
+            _, aggregates, _, summary, consumed = reconcile_selection(source, manifest, filters)
+        except (ValueError, FileNotFoundError) as error:
+            raise HTTPException(409, str(error))
+        rows = aggregates.loc[aggregates.level.eq(level)]
+        return {'run_id': manifest['run_id'], 'level': level, 'dimensions': LEVELS[level],
+            'rows': json.loads(rows.iloc[offset:offset + limit].to_json(orient='records', date_format='iso')),
+            'total': len(rows), 'summary': summary, 'source_artifact_hashes': consumed,
+            'scope': filters.model_dump(), 'policy': RECONCILIATION_POLICY}
 
     @app.get("/api/issues")
     def issues(selected: Run, filters: Scope, limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)):
@@ -586,13 +601,18 @@ def create_app(output=Path("outputs"), ui_directory=None):
         _, manifest = selected
         return {"run_id": manifest["run_id"], "scope": "full_run", "artifacts": manifest["artifacts"]}
 
-    def prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by):
+    def prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level):
         if kind not in EXPORT_KINDS:
             raise HTTPException(404, "Unknown analytical export")
         source, manifest = selected
         detection, view = None, {}
         try:
-            if kind == "expert_anomalies":
+            if kind == 'reconciliation':
+                _, aggregates, _, _, consumed = reconcile_selection(source, manifest, filters)
+                rows = aggregates.loc[aggregates.level.eq(level)].copy()
+                rows.insert(0, 'run_id', manifest['run_id'])
+                view = {'level': level}
+            elif kind == "expert_anomalies":
                 bundle, info = require_detection(selected, detection_id)
                 validate_artifacts(source, {"artifacts": [a for a in manifest["artifacts"] if a["artifact_kind"] in info["source_artifact_hashes"]]})
                 rows = scoped_register(bundle, filters)
@@ -621,8 +641,8 @@ def create_app(output=Path("outputs"), ui_directory=None):
     def export_preview(kind: str, selected: Run, filters: Scope, model_id: str | None = None,
                        origin: Literal["2022-12", "2023-08"] | None = None, detector: str | None = None,
                        classification: Literal["error", "real_event", "uncertain"] | None = None, detection_id: str | None = None,
-                       group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall"):
-        metadata, _ = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by)
+                       group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall", level: Level = 'family'):
+        metadata, _ = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level)
         return metadata
 
     @app.get("/api/export/{kind}")
@@ -630,10 +650,10 @@ def create_app(output=Path("outputs"), ui_directory=None):
                model_id: str | None = None, origin: Literal["2022-12", "2023-08"] | None = None,
                detector: str | None = None, classification: Literal["error", "real_event", "uncertain"] | None = None,
                detection_id: str | None = None,
-               group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall"):
+               group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall", level: Level = 'family'):
         path, manifest = selected
         if scope == "current_filters" and kind != "submission":
-            metadata, content = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by)
+            metadata, content = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level)
             return Response(content, media_type="application/zip", headers={
                 "Content-Disposition": f'attachment; filename="{kind}_{manifest["run_id"]}_selection.zip"',
                 "X-Celeris-Run": manifest["run_id"], "X-Export-Scope": "current_filters",

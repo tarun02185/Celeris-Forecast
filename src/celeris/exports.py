@@ -11,8 +11,9 @@ from .contracts import KEY
 from .stockouts import filter_stockouts
 from .storage import file_hash, validate_artifacts
 
-EXPORT_KINDS = {"cleaned_history", "forecast", "backtest_predictions", "metrics", "quality_issues", "expert_anomalies"}
+EXPORT_KINDS = {"cleaned_history", "forecast", "backtest_predictions", "metrics", "quality_issues", "expert_anomalies", "reconciliation"}
 SCOPE_NOTES = {
+    'reconciliation': 'Monthly bottom-up totals for the selected level and commercial scope. Each original test row contributes once per level. Continuous points and sums of rounded leaf units are separate; missing revenue remains unknown. Levels are alternative views, not additive to one another. No aggregate quantiles are available.',
     "cleaned_history": "Canonical history through March 2025; same-month commercial assignments. Missing values remain blank and observed zeros remain zero.",
     "forecast": "Saved analytical forecast with matching test assignments, in original test-row order. Continuous points and rounded export units are separate columns; this is not the official submission.",
     "backtest_predictions": "Saved development forecasts and original scoring masks; assignments are frozen at each forecast origin. No rows are dropped for missing or excluded truth.",

@@ -328,6 +328,24 @@ Full-data bank `20261128T151940399127Z_248385b1`, attached to original M1 run `2
 
 These overlapping rows are not independent observations. Complete series paths do not cover every series at a shared origin, so a later joint uncertainty candidate needs an explicit missing-component and dependence policy. No intervals are enabled by these counts. Validation: **120 Python tests pass**; all 148 protected run/pointer files remain byte-identical, and both original M1/M1F submissions revalidate at 58,219 rows. Verification: `outputs/residual-bank-verification.json`. No UI, dependency or lockfile changes were made; the previous UI checkpoint remains 22 passing browser checks and a successful production build.
 
+### Bottom-up point reconciliation
+
+Forecast now includes **Reconciled point totals** for total, business unit, family, SKU, region, family/region, channel, customer and region/channel. The product path is SKU within family within business unit, using the saved test row's assignments. Commercial dimensions remain attributes of each monthly leaf; they never create additional forecast rows. All five filters apply before aggregation. Groupings are alternative views and must not be added together.
+
+Continuous point totals and sums of already-rounded leaf units are separate, with the rounding difference shown explicitly. A parent revenue estimate is null if any contributing leaf has unknown revenue. Null assignments form explicit unassigned groups. Exact test indices and keys, source hashes, finite nonnegative values, half-up leaf rounding and product-path consistency are checked before aggregation. Each grouping must reproduce monthly leaf counts, continuous totals within floating-point tolerance, integer totals and revenue coverage. Forecast values and inherited lifecycle zeros are unchanged; these are point totals, not aggregate medians or uncertainty quantiles.
+
+`GET /api/reconciliation?level=family` returns stable paged monthly totals and full-selection summary/provenance. `level` accepts `total|business_unit|family|sku|region|family_region|channel|customer|region_channel`. The global Downloads drawer exports all matching groups as a CSV/metadata ZIP via `/api/export/reconciliation?scope=current_filters&level=family`, with a matching preview route. Timeline viewports and displayed pages do not restrict these exports. The official submission remains complete and unchanged.
+
+To persist an independently versioned full-population bundle:
+
+```powershell
+& ./.venv/Scripts/python.exe -m celeris.cli reconcile --run-id 20261128T054046Z_bb7e304e
+```
+
+Each invocation publishes `outputs/reconciliations/<source_run_id>/<reconciliation_id>/` with leaf membership, point aggregates, coherence checks, summary/policy and a hash manifest. Only saved forecasts and test assignments are consumed; no historical targets or backtest truth are read. The source run and active pointer stay unchanged. This deterministic point aggregation needs no fitted reconciliation model. Aggregate ranges still require validated joint paths.
+
+The original full-data B1 submission's 58,219 leaves yield **13,202 aggregate rows** and **171 passing monthly checks** across nine groupings. Its continuous total is **3,329,825.517159692 units**, versus **3,330,275 exported leaf units**. These remain the provisional B1 forecasts; this feature does not promote M1/M1F/M2, open the locked evaluation or authorize P90 procurement.
+
 ### Timeline month ranges
 
 Overview, Demand Explorer and Forecast share inclusive month controls. `start_month=YYYY-MM&end_month=YYYY-MM` pins a custom viewport in the URL; workspace navigation, drawers and Back/Forward retain it. Reset restores the prior recent/full-history preset. Recent means the last 24 calendar months through the saved run cutoff plus the full forecast horizon, independent of the commercial selection's density. `/api/overview` supplies the saved calendar bounds in `timeline`.

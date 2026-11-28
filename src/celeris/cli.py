@@ -49,6 +49,9 @@ def main():
     bank.add_argument("--output", type=Path, default=Path("outputs"))
     bank.add_argument("--run-id")
     bank.add_argument("--protocol", type=Path, default=Path("config/residual_bank_protocol.json"))
+    reconciliation = sub.add_parser("reconcile", help="Save coherent bottom-up point totals without changing forecasts or activation")
+    reconciliation.add_argument("--output", type=Path, default=Path("outputs"))
+    reconciliation.add_argument("--run-id")
     serve = sub.add_parser("serve", help="Start the read-only local API")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
@@ -94,6 +97,9 @@ def main():
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .residual_bank import build_residual_bank
         print(json.dumps({"bank_path": str(build_residual_bank(args.input, args.output, args.run_id, args.protocol))}, indent=2))
+    elif args.command == "reconcile":
+        from .reconciliation import reconcile_run
+        print(json.dumps({"reconciliation_path": str(reconcile_run(args.output, args.run_id))}, indent=2))
     else:
         import uvicorn
         from .api import create_app

@@ -17,6 +17,7 @@ export function navigate(url: URL, replace = false) {
 }
 export function changeQuery(values: Record<string, string | string[] | null>, replace = false) {
   const url = new URL(window.location.href);
+  if ('run_id' in values || filters.some(key => key in values)) url.searchParams.delete('reconciliation_page');
   if ('run_id' in values && values.run_id !== url.searchParams.get('run_id')) {
     url.searchParams.delete('detection_id'); url.searchParams.delete('launch_audit_id'); url.searchParams.delete('issue_id');
   }

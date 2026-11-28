@@ -1,8 +1,10 @@
 import { Download } from 'lucide-react';
 import { Status } from './components';
 import { apiUrl, changeQuery, filters, number, useApi } from './state';
+import { reconciliationLevel, reconciliationLevels } from './reconciliation';
 
 const kinds: Record<string, string> = {
+  reconciliation: 'Reconciled point totals',
   forecast: 'Analytical forecast', cleaned_history: 'Development cleaned history',
   backtest_predictions: 'Development predictions', metrics: 'Development metrics',
   quality_issues: 'Development quality issues', expert_anomalies: 'Expert anomaly findings',
@@ -13,6 +15,7 @@ export function AnalyticalExports({ params }: { params: URLSearchParams }) {
   const kind = Object.hasOwn(kinds, selected) ? selected : 'forecast';
   const backtest = ['metrics', 'backtest_predictions'].includes(kind);
   const extra = {
+    level: kind === 'reconciliation' ? reconciliationLevel(params) : '',
     model_id: backtest ? params.get('model') || '' : '',
     origin: backtest ? params.get('origin') || (params.get('tab') === 'accuracy' ? '2023-08' : '') : '',
     group_by: kind === 'metrics' ? params.get('group_by') || 'overall' : '',
@@ -30,6 +33,9 @@ export function AnalyticalExports({ params }: { params: URLSearchParams }) {
     <label className="search">Analytical dataset<select aria-label="Analytical dataset" value={kind} onChange={event => changeQuery({ export_kind: event.target.value })}>
       {Object.entries(kinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
     </select></label>
+    {kind === 'reconciliation' && <label className="search">Grouping<select aria-label="Export reconciliation grouping" value={reconciliationLevel(params)} onChange={event => changeQuery({ reconciliation_level: event.target.value, reconciliation_page: null })}>
+      {Object.entries(reconciliationLevels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+    </select></label>}
     <Status {...preview}>{preview.data && <div className="artifact">
       <p><strong>{number(preview.data.row_count)} matching rows</strong> · {number(preview.data.csv_bytes / 1024)} KB CSV</p>
       <p className="note">{preview.data.scope_note}</p>
