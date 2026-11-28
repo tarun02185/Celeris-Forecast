@@ -44,6 +44,11 @@ def main():
     uncertainty.add_argument("--output", type=Path, default=Path("outputs"))
     uncertainty.add_argument("--run-id")
     uncertainty.add_argument("--protocol", type=Path, default=Path("config/uncertainty_protocol.json"))
+    bank = sub.add_parser("residual-bank", help="Generate fixed earlier B1 forecasts and cutoff-vintage residuals without fitting intervals")
+    bank.add_argument("--input", type=Path, required=True)
+    bank.add_argument("--output", type=Path, default=Path("outputs"))
+    bank.add_argument("--run-id")
+    bank.add_argument("--protocol", type=Path, default=Path("config/residual_bank_protocol.json"))
     serve = sub.add_parser("serve", help="Start the read-only local API")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
@@ -85,6 +90,10 @@ def main():
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .uncertainty import audit_uncertainty
         print(json.dumps({"audit_path": str(audit_uncertainty(args.input, args.output, args.run_id, args.protocol))}, indent=2))
+    elif args.command == "residual-bank":
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        from .residual_bank import build_residual_bank
+        print(json.dumps({"bank_path": str(build_residual_bank(args.input, args.output, args.run_id, args.protocol))}, indent=2))
     else:
         import uvicorn
         from .api import create_app

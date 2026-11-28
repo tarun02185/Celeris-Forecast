@@ -309,9 +309,24 @@ Validation: **109 Python tests pass** with only existing dependency deprecations
 
 ### Earlier B1 residual-bank protocol
 
-`config/residual_bank_protocol.json` predeclares 12 quarterly forecast origins from March 2020 through December 2022. The unchanged B1 estimator will generate all 19 horizons from each origin's independently rebuilt raw-load snapshot and then attach only measured labels available at each frozen December-2022/August-2023 calibration cutoff. Earlier missing origins remain explicitly unavailable; later assignments or observations cannot backfill them. Both saved outer B1 forecasts must reproduce exactly before a bank can be published.
+`config/residual_bank_protocol.json` predeclares 12 quarterly forecast origins from March 2020 through December 2022. The unchanged B1 estimator generates all 19 horizons from each origin's independently rebuilt raw-load snapshot and then attaches only measured labels available at each frozen December-2022/August-2023 calibration cutoff. Earlier missing origins remain explicitly unavailable; later assignments or observations cannot backfill them. Both saved outer B1 forecasts must reproduce exactly before a bank can be published. The protocol was pushed as `f565126` before implementation or full-data generation.
 
-This is model-specific uncertainty-data preparation, separate from the permanently held DishTS branch. Origin features, provenance, missingness and whole-path support will be retained in a new immutable bundle. No intervals, normalized targets, uncertainty fit, coverage claim, model promotion or final evaluation are authorized by support counts. A later calibration candidate still requires a frozen split, dependence/pooling method and validation gates before evaluation.
+This is model-specific uncertainty-data preparation, separate from the permanently held DishTS branch. Origin features, provenance, missingness and whole-path support are retained in a new immutable bundle. No intervals, normalized targets, uncertainty fit, coverage claim, model promotion or final evaluation are authorized by support counts. A later calibration candidate still requires a frozen split, dependence/pooling method and validation gates before evaluation.
+
+```powershell
+& ./.venv/Scripts/python.exe -m celeris.cli residual-bank --input 'student_data (6)ee1afb6.zip' --run-id 20261128T054046Z_bb7e304e
+```
+
+The command accepts a saved development run containing B1, verifies its archive and artifacts, and reproduces both outer source prefixes, features, commercial keys, predictions and fallback reasons exactly. It never reads finalized outer actuals or scoring masks as calibration labels. Each invocation publishes a new `outputs/residual_banks/<source_run_id>/<bank_id>/` directory after all checks pass. Per-origin forecast, feature and master tables retain issuance context; residual inputs are partitioned by calibration cutoff. Additional tables report marginal-horizon, complete-series and complete-joint support, with snapshot provenance, protocol, summary and artifact hashes. Missing labels remain null; a complete series path never establishes a complete joint draw across the current population. B1 residuals cannot calibrate M1, M1F or M2 without their own forecasts.
+
+Full-data bank `20261128T151940399127Z_248385b1`, attached to original M1 run `20261128T054046Z_bb7e304e`, contains all 12 declared earlier origins and the August-2023 reference. Its 47 verified artifacts include per-origin forecasts/features/master context, two residual partitions, horizon/series/joint support and provenance. Both saved outer B1 forecasts, including fallback reasons, reproduce exactly.
+
+| Calibration cutoff | Eligible residual rows | Earlier origins represented | Supported horizons | Complete series-origin paths | Complete joint population paths |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| December 2022 | 264,430 | 11 | 19 | 2,060 | 0 |
+| August 2023 | 360,468 | 12 | 19 | 3,303 | 0 |
+
+These overlapping rows are not independent observations. Complete series paths do not cover every series at a shared origin, so a later joint uncertainty candidate needs an explicit missing-component and dependence policy. No intervals are enabled by these counts. Validation: **120 Python tests pass**; all 148 protected run/pointer files remain byte-identical, and both original M1/M1F submissions revalidate at 58,219 rows. Verification: `outputs/residual-bank-verification.json`. No UI, dependency or lockfile changes were made; the previous UI checkpoint remains 22 passing browser checks and a successful production build.
 
 ### Filtered analytical downloads
 
