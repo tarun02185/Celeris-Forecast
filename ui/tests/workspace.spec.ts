@@ -1,5 +1,54 @@
 import { test, expect } from '@playwright/test';
 
+test('lifecycle shows planned dates and opens the existing pair forecast', async ({ page }) => {
+  await page.goto('/demand?tab=lifecycle&sku=PMP-020&region=India');
+  await expect(page.getByRole('heading', { name: 'Launch and end-of-life timeline' })).toBeVisible();
+  const dates = page.getByRole('table', { name: 'Lifecycle dates and predecessor links' });
+  await expect(dates.locator('tbody tr')).toHaveCount(1);
+  await expect(dates).toContainText('Jun 2027');
+  await expect(dates).toContainText('PMP-003');
+  await expect(page.getByRole('img', { name: /PMP-020: launch Jun 2027/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Inspect pair forecast', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Forecast detail', exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.getAll('sku')).toEqual(['PMP-020', 'PMP-003']);
+  expect(new URL(page.url()).searchParams.get('region')).toBe('India');
+});
+
+test('launch support pins the audit and shares the evidence drawer', async ({ page }) => {
+  await page.goto('/demand?tab=lifecycle&sku=PMP-018&region=India');
+  await expect(page).toHaveURL(/launch_audit_id=/);
+  const pinned = new URL(page.url()).searchParams.get('launch_audit_id');
+  const opener = page.getByRole('table', { name: 'Predecessor launch support' }).getByRole('button', { name: 'PMP-018', exact: true }).first();
+  await opener.click();
+  await expect(page.getByRole('heading', { name: 'Launch support evidence', exact: true })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Launch evidence observations' })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('launch_audit_id')).toBe(pinned);
+  await page.getByRole('button', { name: 'Open Downloads', exact: true }).click();
+  await page.getByRole('button', { name: 'Return to selected evidence', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Launch support evidence', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: '../outputs/ui-lifecycle.png', fullPage: true });
+  await page.getByText('Change run', { exact: true }).click();
+  await page.getByLabel('Saved run ID').fill('20261128T063047Z_378d95e8');
+  await page.getByRole('button', { name: 'Open saved run', exact: true }).click();
+  await expect(page).not.toHaveURL(/launch_audit_id=/);
+  await expect(page.getByText('No launch support audit for this run. Run celeris launch-audit first.', { exact: true })).toBeVisible();
+});
+
+test('lifecycle mobile and empty scope stay readable', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/demand?tab=lifecycle&sku=PMP-020');
+  await expect(page.getByRole('table', { name: 'Lifecycle dates and predecessor links' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: '../outputs/ui-lifecycle-mobile.png', fullPage: true });
+  await page.goto('/demand?tab=lifecycle&customer=No-such-customer');
+  await expect(page.getByRole('heading', { name: 'No lifecycle records match these filters.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No origin-known predecessor pairs match this selection.' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test('mix panels, seasonal support and monthly evidence use the saved run', async ({ page }) => {
   await page.goto('/overview');
   await expect(page.getByRole('heading', { name: 'Family mix', exact: true })).toBeVisible();

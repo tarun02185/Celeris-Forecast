@@ -34,6 +34,11 @@ def main():
     intermittent.add_argument("--output", type=Path, default=Path("outputs"))
     intermittent.add_argument("--run-id")
     intermittent.add_argument("--protocol", type=Path, default=Path("config/intermittent_protocol.json"))
+    launch = sub.add_parser("launch-audit", help="Audit origin-local predecessor and launch support without fitting")
+    launch.add_argument("--input", type=Path, required=True)
+    launch.add_argument("--output", type=Path, default=Path("outputs"))
+    launch.add_argument("--run-id")
+    launch.add_argument("--protocol", type=Path, default=Path("config/launch_protocol.json"))
     serve = sub.add_parser("serve", help="Start the read-only local API")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
@@ -67,6 +72,10 @@ def main():
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .intermittent import benchmark_intermittent
         print(json.dumps({"benchmark_path": str(benchmark_intermittent(args.input, args.output, args.run_id, args.protocol))}, indent=2))
+    elif args.command == "launch-audit":
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        from .launch import audit_launches
+        print(json.dumps({"audit_path": str(audit_launches(args.input, args.output, args.run_id, args.protocol))}, indent=2))
     else:
         import uvicorn
         from .api import create_app

@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from .detectors import detection_manifest, driver_tables
 from .driver_analysis import macro_associations
+from .launch import resolve_launch_audit
 from .storage import file_hash, read_catalog, resolve_run
 
 
@@ -351,6 +352,82 @@ def create_app(output=Path("outputs"), ui_directory=None):
             if values:
                 frame = frame.loc[frame[column].isin(values if isinstance(values, list) else [values])]
         return frame
+
+    @app.get("/api/lifecycle")
+    def lifecycle(selected: Run, filters: Scope, limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0)):
+        _, manifest = selected
+        cutoff, end = pd.Timestamp(manifest["cutoff_month"]), pd.Timestamp(manifest["config"]["forecast_end"])
+        with read_catalog(output, manifest["run_id"]) as (db, _):
+            master = db.execute("SELECT * FROM dim_sku WHERE run_id=?", [manifest["run_id"]]).df()
+            selected_skus = None
+            if any(filters.model_dump().values()):
+                clause, params = filters.sql()
+                selected_skus = db.execute("SELECT DISTINCT sku_id FROM (SELECT sku_id,family,region,channel,customer_name FROM observation "
+                    "UNION ALL SELECT sku_id,family,region,channel,customer_name FROM test_key) WHERE 1=1" + clause, params).df().sku_id
+        rows = master.loc[master.sku_id.isin(selected_skus)].copy() if selected_skus is not None else master.copy()
+        rows["stage"] = "active"
+        rows.loc[rows.launch_month.gt(cutoff), "stage"] = "planned"
+        rows.loc[rows.eol_month.lt(cutoff), "stage"] = "ended"
+        successors = master.loc[master.replaces_sku.notna()].groupby("replaces_sku").sku_id.agg(list).to_dict()
+        rows["successor_skus"] = rows.sku_id.map(lambda sku: successors.get(sku, []))
+        predecessor = master[["sku_id", "launch_month", "eol_month"]].rename(columns={
+            "sku_id": "replaces_sku", "launch_month": "predecessor_launch_month", "eol_month": "predecessor_eol_month"})
+        rows = rows.merge(predecessor, on="replaces_sku", how="left", validate="many_to_one")
+        summary = {"skus": len(rows), "planned_launches": int(rows.launch_month.between(cutoff + pd.offsets.MonthBegin(1), end).sum()),
+            "ending_in_horizon": int(rows.eol_month.between(cutoff, end).sum()), "mapped_successors": int(rows.replaces_sku.notna().sum())}
+        rows["sort_group"] = 2
+        rows.loc[rows.eol_month.between(cutoff, end), "sort_group"] = 1
+        rows.loc[rows.launch_month.gt(cutoff), "sort_group"] = 0
+        rows = rows.sort_values(["sort_group", "launch_month", "sku_id"], ascending=[True, False, True]).drop(columns="sort_group")
+        return {"run_id": manifest["run_id"], "rows": json.loads(rows.iloc[offset:offset + limit].to_json(orient="records", date_format="iso")),
+            "total": len(rows), "summary": summary, "cutoff_month": manifest["cutoff_month"],
+            "timeline_start": manifest["config"]["history_start"], "timeline_end": manifest["config"]["forecast_end"],
+            "scope": "Unique SKUs with a matching history or test commercial assignment. Related SKUs are context, not added to totals.",
+            "availability": "Supplied static master; publication and revision dates are unavailable. Dates are metadata assumptions, not validated ramp forecasts.",
+            "boundary_policy": "Launch and EOL months are active; forecast zero before launch and after EOL."}
+
+    def require_launch(selected, audit_id):
+        source, manifest = selected
+        try:
+            return resolve_launch_audit(output, source, manifest, audit_id)
+        except FileNotFoundError as error:
+            raise HTTPException(409, str(error))
+        except ValueError as error:
+            raise HTTPException(422 if str(error).startswith("Invalid") else 409, str(error))
+
+    def scoped_launch(bundle, filters):
+        rows = pd.read_parquet(bundle / "pair_support.parquet")
+        if any(filters.model_dump().values()):
+            members = scope_frame(pd.read_parquet(bundle / "launch_scope.parquet"), filters)
+            rows = rows.loc[rows.support_id.isin(members.support_id)]
+        return rows
+
+    @app.get("/api/launch-support")
+    def launch_support(selected: Run, filters: Scope, launch_audit_id: str | None = None,
+                       origin: Literal["2022-12", "2023-08"] | None = None,
+                       limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0)):
+        bundle, info = require_launch(selected, launch_audit_id)
+        rows = scoped_launch(bundle, filters)
+        if origin:
+            rows = rows.loc[rows.origin_month.eq(pd.Timestamp(origin))]
+        summary = json.loads((bundle / "summary.json").read_text(encoding="utf-8"))
+        return {"run_id": info["source_run_id"], "launch_audit_id": info["audit_id"], "total": len(rows),
+            "rows": json.loads(rows.iloc[offset:offset + limit].to_json(orient="records", date_format="iso")),
+            "global_decision": summary["decision"], "global_folds": summary["folds"], "policy": summary["policy"],
+            "scope": "Pair evidence matches either member's origin-known assignment. Donor counts and global decisions retain the full declared cohort.",
+            "limitations": summary["limitations"]}
+
+    @app.get("/api/launch-support/{support_id}")
+    def launch_detail(support_id: str, selected: Run, filters: Scope, launch_audit_id: str | None = None):
+        bundle, info = require_launch(selected, launch_audit_id)
+        row = scoped_launch(bundle, filters).loc[lambda frame: frame.support_id.eq(support_id)]
+        if row.empty:
+            raise HTTPException(404, "Unknown launch support evidence in this scope")
+        inputs = pd.read_parquet(bundle / "launch_history_input.parquet")
+        inputs = inputs.loc[inputs.support_id.eq(support_id)].sort_values(["role", "month"])
+        return {"run_id": info["source_run_id"], "launch_audit_id": info["audit_id"],
+            "support": json.loads(row.to_json(orient="records", date_format="iso"))[0],
+            "observations": json.loads(inputs.to_json(orient="records", date_format="iso"))}
 
     def scoped_register(bundle, filters):
         register = pd.read_parquet(bundle / "anomaly_register.parquet")
