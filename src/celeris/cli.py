@@ -57,6 +57,11 @@ def main():
     intervals.add_argument("--run-id")
     intervals.add_argument("--bank-id", required=True)
     intervals.add_argument("--protocol", type=Path, default=Path("config/interval_protocol.json"))
+    paths = sub.add_parser('joint-path-benchmark', help='Evaluate fixed B1 whole residual paths on development folds; never activate')
+    paths.add_argument('--output', type=Path, default=Path('outputs'))
+    paths.add_argument('--run-id')
+    paths.add_argument('--bank-id', required=True)
+    paths.add_argument('--protocol', type=Path, default=Path('config/joint_path_protocol.json'))
     events = sub.add_parser('event-calendar', help='Save scoped forecast event availability without fitting or applying effects')
     events.add_argument('--output', type=Path, default=Path('outputs'))
     events.add_argument('--run-id')
@@ -124,6 +129,9 @@ def main():
     elif args.command == 'event-calendar':
         from .event_calendar import build_event_calendar
         print(json.dumps({'event_calendar_path': str(build_event_calendar(args.output, args.run_id))}, indent=2))
+    elif args.command == 'joint-path-benchmark':
+        from .joint_paths import benchmark_paths
+        print(json.dumps({'comparison_path': str(benchmark_paths(args.output, args.bank_id, args.run_id, args.protocol))}, indent=2))
     elif args.command == 'package-run':
         from .release import package_run
         print(json.dumps(package_run(args.output, args.destination, args.source, args.run_id), indent=2))
