@@ -98,7 +98,7 @@ def create_app(output=Path("outputs")):
     @app.get("/api/accuracy")
     def accuracy(selected: Run, filters: Scope,
                  group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall",
-                 model_id: Literal["B1", "B2", "M1"] | None = None,
+                 model_id: Literal["B1", "B2", "M1", "M1F"] | None = None,
                  origin: str | None = Query(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")):
         from .backtest import aggregate_metrics
         path, manifest = selected

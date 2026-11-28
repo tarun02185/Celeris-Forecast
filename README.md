@@ -1,6 +1,6 @@
 # Celeris Precision Control Tower
 
-Local, auditable demand forecasting for the supplied MKS dataset. The product specification is in [docs](docs/06-Implementation-Plan.md).
+Local, auditable demand forecasting for the supplied MKS dataset. Project specifications live in the local `docs/` folder, which is intentionally excluded from Git. The supplied input ZIP/PDF, generated outputs and local environments are also excluded; place your input archive in the project directory before running the pipeline.
 
 The backend provides an audited Python pipeline, two provisional baselines, origin-local development backtests, estimated price/revenue schedules, immutable Parquet/DuckDB artifacts and a read-only FastAPI service. It produces the complete **58,219-row submission**. The React control tower and stronger forecasting models remain under development.
 
@@ -67,7 +67,7 @@ The Anaconda interpreter supplies Python 3.12.7; project packages live in `.venv
 
 Pass `run_id` to pin a request. Filters are `family`, `sku`, `region`, `channel`, `customer`; row endpoints also accept `limit` (maximum 1,000) and `offset`. Filter values are bound SQL parameters. All downloads currently have explicit `full_run` scope; official submission always ignores filters. The quality summary is also explicitly full-run. Filtered analytical exports and filtered quality summaries remain follow-up work.
 
-Accuracy accepts `group_by=overall|horizon|family|region|actual_basis`, `model_id=B1|B2|M1` and `origin=YYYY-MM`. M1 returns no rows for runs without its benchmark. WAPE/bias are fractions (`0.10` means 10%); positive bias is overforecast. Zero actual-demand denominators return null. Filtered metrics recompute additive error and actual totals instead of averaging percentages. Overview revenue totals remain null if any selected nonzero-demand row is unpriced.
+Accuracy accepts `group_by=overall|horizon|family|region|actual_basis`, `model_id=B1|B2|M1|M1F` and `origin=YYYY-MM`. Candidates return no rows for runs without their benchmark. WAPE/bias are fractions (`0.10` means 10%); positive bias is overforecast. Zero actual-demand denominators return null. Filtered metrics recompute additive error and actual totals instead of averaging percentages. Overview revenue totals remain null if any selected nonzero-demand row is unpriced.
 
 ## Backtest knowledge boundaries
 
@@ -113,4 +113,21 @@ Metrics retain additive error totals, signed residual quantiles, fallback/lifecy
 
 For M1 runs, the report also computes an optimistic calendar bound for the proposed full-19-month E2 experiment at both outer and inner cutoffs. It assumes complete auxiliary labels and zero publication delay, requires four earlier mature auxiliary origins before an OOF origin, and counts residual-label origin support at every horizon. Passing this bound only requests a later as-of label audit. The current quarterly protocol fails: December 2022 has no horizon-19 OOF residual support, and both inner fits also have none. The experiment remains off; monthly sampling or shorter auxiliary windows would require a separately declared review.
 
-See [implementation status](docs/07-Implementation-Status.md) for evidence and outstanding work. Next modelling work expands origin-local features and macro knowledge policies, addressing the measured bias and cohort regressions. The current quarterly distribution-shift protocol has a documented calendar-support no-go and remains disabled. The four React workspaces, advanced detectors, calibrated uncertainty, scenarios and procurement remain in the committed final scope.
+### M1F feature comparison
+
+```powershell
+& ./.venv/Scripts/python.exe -m celeris.cli feature-benchmark --input 'student_data (6)ee1afb6.zip' --run-id 20261128T054046Z_bb7e304e
+# Substitute the new run ID printed by that command:
+& ./.venv/Scripts/python.exe -m celeris.cli validate --run-id NEW_RUN_ID
+& ./.venv/Scripts/python.exe -m celeris.cli diagnose --run-id NEW_RUN_ID
+```
+
+Use an original `--model-backtest` run from your own pipeline; its ID replaces the example above. `feature-benchmark` creates an **inactive derived run** in `outputs/runs/`. Read it through the API with `run_id=NEW_RUN_ID`, including `/api/accuracy?run_id=NEW_RUN_ID&model_id=M1F`. The active pointer and protected submission remain unchanged. The source archive must match the original hash, all source artifacts are verified, and M1's original inference predictions must reproduce before M1F is fitted. No locked evaluation or champion selection occurs.
+
+M1F retains M1's 37 features and adds 10 history-derived features and 40 macro features. History features describe recent level differences/ratios, coefficient of variation, positive-month mean, zero-share change, last-observation difference and a horizon interaction. They use only saved origin summaries; missing values and zero denominators remain unknown. Training examples and labels come from the exact saved M1 refit/inner-fit/inner-validation tables. The objective, unit weights, seed, depth, iteration cap, six-month inner validation and lifecycle/short-history constraints are unchanged. M1F is one fixed feature-bundle comparison, not a parameter search or the gated distribution-shift experiment.
+
+Each of the eight macro indicators contributes exact origin-minus-1 and origin-minus-3 values, a three-month change, a hold-last path value and its age. The assumed release delay is one month. Only values with `observed` quality are eligible; ambiguous scales and provisional duplicate medians are excluded. Hold-last uses the latest eligible value only if it is at most three months old at origin; otherwise the path is unknown. The same assumed value applies across all 19 forecast horizons. Every training origin builds its own prefix, and every inner split retains its original cutoff. Publication/revision vintages are absent, so this is an explicitly assumed availability policy, not a verified production-vintage replay. Future supplied macro values are not used.
+
+The derived run preserves B1/B2/M1 prediction values and model files, rekeys inherited Parquet run IDs, and regenerates its catalog and combined backtests. It saves M1F models, all enriched training and prediction inputs, resolved fit settings, reload checks, source-example hashes, macro-prefix provenance, the feature dictionary, cohort metrics and `m1f_comparisons.csv` against B1/B2/M1. `m1f_summary.json` contains runtime and comparison evidence. The derived run's elapsed time measures only this comparison; the inherited baseline pipeline was not rerun. Macro associations are not causal effects, and joint-feature results cannot establish which indicator helped without ablations.
+
+The local `docs/07-Implementation-Status.md` tracks detailed implementation progress. The current quarterly distribution-shift protocol has a calendar-support no-go and remains disabled. The four React workspaces, advanced detectors, calibrated uncertainty, scenarios and procurement remain in the committed final scope.

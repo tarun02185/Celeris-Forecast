@@ -196,3 +196,44 @@ def test_pipeline_backtest_artifacts_and_filtered_accuracy_api(temporal_frames, 
         if evaluate_m1:
             assert len(client.get("/api/accuracy?model_id=M1").json()["metrics"]) == 2
         assert client.get("/api/export/metrics").content == (path / "metrics.csv").read_bytes()
+    if evaluate_m1:
+        from celeris.feature_benchmark import benchmark_features
+        from celeris.storage import file_hash
+        from celeris.diagnostics import diagnose_run
+        original_hashes = {p.name: file_hash(p) for p in path.iterdir()}
+        pointer = (output / "active_run.json").read_bytes()
+        candidate = benchmark_features(archive, output, path.name)
+        assert validate_run(output, candidate.name)["status"] == "valid"
+        assert (output / "active_run.json").read_bytes() == pointer
+        assert original_hashes == {p.name: file_hash(p) for p in path.iterdir()}
+        assert (candidate / "submission.csv").read_bytes() == (path / "submission.csv").read_bytes()
+        enriched = pd.read_parquet(candidate / "backtest_prediction.parquet")
+        assert len(enriched) == 152 and enriched.run_id.eq(candidate.name).all()
+        pd.testing.assert_frame_equal(saved.drop(columns="run_id"),
+            enriched.loc[enriched.model_id.ne("M1F")].drop(columns="run_id").reset_index(drop=True))
+        fit = pd.read_parquet(candidate / "m1f_fit.parquet")
+        assert fit.status.eq("fitted").all() and fit.reload_max_abs_error.eq(0).all()
+        assert fit.reference_reload_max_abs_error.eq(0).all()
+        assert fit.selected_iterations.between(1, 12).all()
+        for fold in ["2022_12", "2023_08"]:
+            for role in ["refit", "inner_fit", "inner_validation"]:
+                before = pd.read_parquet(path / f"m1_{fold}_{role}.parquet").drop(columns="run_id")
+                after = pd.read_parquet(candidate / f"m1f_{fold}_{role}.parquet")
+                pd.testing.assert_frame_equal(before, after[before.columns])
+        provenance = pd.read_parquet(candidate / "m1f_macro_provenance.parquet")
+        assert (provenance.measured_month_cutoff < provenance.origin_month).all()
+        comparisons = pd.read_csv(candidate / "m1f_comparisons.csv")
+        assert set(comparisons.loc[comparisons.model_id.eq("M1F"), "baseline_id"]) == {"B1", "B2", "M1"}
+        with TestClient(create_app(output)) as client:
+            response = client.get("/api/accuracy", params={"run_id": candidate.name, "model_id": "M1F"}).json()
+            assert len(response["metrics"]) == 2
+            assert client.get("/api/accuracy?model_id=M1F").json()["metrics"] == []
+            assert client.get("/api/forecast", params={"run_id": candidate.name}).json()["total"] == 19
+            assert client.get("/api/export/submission", params={"run_id": candidate.name}).content == (path / "submission.csv").read_bytes()
+        assert diagnose_run(output, candidate.name).is_dir()
+        with pytest.raises(ValueError, match="original M1"):
+            benchmark_features(archive, output, candidate.name)
+        bad_archive = tmp_path / "changed.zip"
+        bad_archive.write_bytes(archive.read_bytes() + b"changed")
+        with pytest.raises(ValueError, match="archive differs"):
+            benchmark_features(bad_archive, output, path.name)

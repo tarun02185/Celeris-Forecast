@@ -72,12 +72,13 @@ class RunWriter:
                                    [str(self.stage / artifact["relative_path"])])
         self.register("analytics", path)
 
-    def publish(self, manifest):
+    def publish(self, manifest, activate=True):
         manifest["artifacts"] = self.artifacts
         write_json(self.stage / "manifest.json", manifest)
         self.final.parent.mkdir(parents=True, exist_ok=True)
         self.stage.rename(self.final)
-        atomic_json(self.output / "active_run.json", {"run_id": self.run_id, "manifest_sha256": file_hash(self.final / "manifest.json")})
+        if activate:
+            atomic_json(self.output / "active_run.json", {"run_id": self.run_id, "manifest_sha256": file_hash(self.final / "manifest.json")})
 
 
 def resolve_run(output, run_id=None):

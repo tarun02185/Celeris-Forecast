@@ -21,6 +21,10 @@ def main():
     diagnose = sub.add_parser("diagnose", help="Inspect saved development residuals without refitting or activating a run")
     diagnose.add_argument("--output", type=Path, default=Path("outputs"))
     diagnose.add_argument("--run-id")
+    feature_benchmark = sub.add_parser("feature-benchmark", help="Compare M1F using an immutable M1 run; do not activate")
+    feature_benchmark.add_argument("--input", type=Path, required=True)
+    feature_benchmark.add_argument("--output", type=Path, default=Path("outputs"))
+    feature_benchmark.add_argument("--run-id")
     serve = sub.add_parser("serve", help="Start the read-only local API")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
@@ -42,6 +46,10 @@ def main():
     elif args.command == "diagnose":
         from .diagnostics import diagnose_run
         print(json.dumps({"diagnostics_path": str(diagnose_run(args.output, args.run_id))}, indent=2))
+    elif args.command == "feature-benchmark":
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        from .feature_benchmark import benchmark_features
+        print(json.dumps({"run_path": str(benchmark_features(args.input, args.output, args.run_id))}, indent=2))
     else:
         import uvicorn
         from .api import create_app

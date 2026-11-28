@@ -39,14 +39,15 @@ def model_features(history, master, keys, origin):
     return result.drop(columns=["launch_month", "eol_month"])
 
 
-def feature_matrix(rows):
+def feature_matrix(rows, numeric_features=None):
     """Explicit allowlist keeps labels, provenance and future identities out of X."""
-    result = rows[FEATURES].copy()
+    numeric_features = NUMERIC_FEATURES if numeric_features is None else numeric_features
+    result = rows[CATEGORICAL_FEATURES + numeric_features].copy()
     for column in CATEGORICAL_FEATURES:
         result[column] = result[column].fillna("__UNKNOWN__").astype(str)
-    for column in NUMERIC_FEATURES:
+    for column in numeric_features:
         result[column] = pd.to_numeric(result[column], errors="raise").astype("float32")
-    if np.isinf(result[NUMERIC_FEATURES].to_numpy()).any():
+    if np.isinf(result[numeric_features].to_numpy()).any():
         raise ValueError("Infinite model feature")
     return result
 

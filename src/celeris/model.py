@@ -22,20 +22,20 @@ def parameters(config, iterations=None):
             "allow_writing_files": False, "verbose": False}
 
 
-def pool(rows):
+def pool(rows, numeric_features=None):
     from catboost import Pool
-    return Pool(feature_matrix(rows), label=rows.target_value, weight=rows.sample_weight,
+    return Pool(feature_matrix(rows, numeric_features), label=rows.target_value, weight=rows.sample_weight,
                 cat_features=CATEGORICAL_FEATURES)
 
 
-def constrained_prediction(model, features, baseline, master):
+def constrained_prediction(model, features, baseline, master, model_id="M1", numeric_features=None):
     """Keep the full baseline population and apply the common lifecycle/fallback policy."""
     result = baseline.copy()
-    result["model_id"] = "M1"
+    result["model_id"] = model_id
     if model is None:
-        result.loc[~result.fallback_reason.eq("inactive_lifecycle"), "fallback_reason"] = "m1_insufficient_temporal_support_b1"
+        result.loc[~result.fallback_reason.eq("inactive_lifecycle"), "fallback_reason"] = model_id.lower() + "_insufficient_temporal_support_b1"
         return result
-    raw = model.predict(feature_matrix(features))
+    raw = model.predict(feature_matrix(features, numeric_features))
     if not np.isfinite(raw).all():
         raise ValueError("M1 emitted nonfinite predictions")
     values = features[["month", "sku_id", "region", "observed_count_12"]].copy()
@@ -47,10 +47,10 @@ def constrained_prediction(model, features, baseline, master):
     use_model = supported & active
     result.loc[use_model, "prediction"] = result.loc[use_model, "raw_prediction"].clip(lower=0)
     result.loc[use_model, "fallback_reason"] = None
-    result.loc[~supported & active, "fallback_reason"] = "m1_short_history_b1"
+    result.loc[~supported & active, "fallback_reason"] = model_id.lower() + "_short_history_b1"
     result["forecast_integer"] = np.floor(result.prediction + .5).astype("int64")
     result["forecast_basis"] = "development_candidate_unconstrained_demand"
-    result["assumptions_json"] = json.dumps({"model": "M1", "features": "origin_history_calendar_static_master",
+    result["assumptions_json"] = json.dumps({"model": model_id, "features": "origin_history_calendar_static_master" if numeric_features is None else "origin_history_calendar_static_master_macro_prefix",
         "label_policy": LABEL_POLICY, "short_history": "B1 if fewer than 3 eligible months in trailing 12"})
     result["clipped"] = use_model & result.raw_prediction.lt(0)
     validate_lifecycle(result.rename(columns={"target_month": "month", "prediction": "point"}), master)
