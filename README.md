@@ -352,6 +352,8 @@ Announcement availability requires an explicit `known_from` timestamp by the end
 
 Full-data evidence finds **14 / 12 / 10 matching events** at December 2022, August 2023 and the current forecast respectively. The future calendar has **12,096 event-leaf matches across 10,875 distinct forecast rows**. All supplied announcement dates are unknown, so **zero matches qualify as known-at-origin model inputs**. No event effect is fitted or applied and no forecast is changed; a declared availability policy and validated candidate are still required for event-sensitive inference.
 
+Forecast's **Supplied event calendar** panel loads on demand (`events=show`), pins `event_calendar_id`, and switches between the saved future and development populations using `event_population`. Commercial filters recompute event counts and distinct matched leaves; pagination has its own URL state. Expand an event for its original description, conjunction scope, announcement date and lifecycle/input-availability counts. Downloads exports the pinned population and full current commercial selection. Run changes clear the bundle pin, while Back/Forward and navigation retain it. The timeline viewport does not trim event evidence.
+
 ### Rolling procurement arithmetic (internal, not activated)
 
 `celeris.demand_paths.JointDemandPaths` checks an exact common leaf population for every equally weighted sample, finite nonnegative demand, month-start keys and structural lifecycle zeros. Sample IDs preserve dependence across both months and SKU-regions. Aggregation sums within each sample before taking the empirical inverse-CDF P90; monthly or SKU marginal P90s are never summed. These are structural checks, not statistical validation.

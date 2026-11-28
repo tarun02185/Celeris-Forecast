@@ -1,0 +1,70 @@
+import { test, expect } from '@playwright/test';
+
+test('event calendar loads on demand, preserves pins and exports all selected matches', async ({ page, request }) => {
+  const calls: string[] = [];
+  page.on('request', req => { if (req.url().includes('/api/event-calendar?')) calls.push(req.url()); });
+  await page.goto('/planning?tab=forecast');
+  await expect(page.getByRole('button', { name: 'Show event calendar', exact: true })).toBeVisible();
+  expect(calls).toHaveLength(0);
+  await page.getByRole('button', { name: 'Show event calendar', exact: true }).click();
+  await expect(page).toHaveURL(/event_calendar_id=/);
+  const identifier = new URL(page.url()).searchParams.get('event_calendar_id');
+  const table = page.getByRole('table', { name: 'Forecast event calendar', exact: true });
+  await expect(table.locator('tbody tr')).toHaveCount(5);
+  await expect(table).toContainText('Announcement date unknown');
+  await table.locator('summary').first().click();
+  await expect(table).toContainText('Recorded announcement: Not recorded.');
+  await page.getByRole('button', { name: 'Next event page', exact: true }).click();
+  await expect(page).toHaveURL(/event_page=1/);
+  await expect(table.locator('tbody tr')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Export event calendar evidence', exact: true }).click();
+  const link = page.getByRole('link', { name: 'Download event calendar CSVs + metadata', exact: true });
+  await expect(link).toBeVisible();
+  const href = (await link.getAttribute('href'))!;
+  expect(href).toContain('event_calendar_id=' + identifier);
+  expect(href).toContain('population=forecast'); expect(href).not.toContain('event_page=');
+  const response = await request.get(href);
+  expect(response.ok()).toBeTruthy(); expect(response.headers()['x-export-scope']).toBe('current_filters');
+  const downloaded = page.waitForEvent('download');
+  await link.click(); await (await downloaded).saveAs('../outputs/ui-event-calendar.zip');
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Event forecast population').selectOption('2022-12');
+  await expect(page).not.toHaveURL(/event_page=/);
+  await expect(table.locator('tbody tr')).toHaveCount(5);
+  await expect(page.getByLabel('Event forecast population')).toHaveValue('2022-12');
+  await page.goBack();
+  await expect(page.getByLabel('Event forecast population')).toHaveValue('forecast');
+  expect(new URL(page.url()).searchParams.get('event_calendar_id')).toBe(identifier);
+});
+
+test('event calendar empty scope and mobile downloads retain provenance', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/planning?tab=forecast&events=show&customer=No-such-customer');
+  await expect(page.getByRole('heading', { name: 'No supplied events match this forecast selection.', exact: true })).toBeVisible();
+  await page.getByRole('heading', { name: 'Supplied event calendar', exact: true }).scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Export event calendar evidence', exact: true }).click();
+  const link = page.getByRole('link', { name: 'Download event calendar CSVs + metadata', exact: true });
+  await expect(link).toBeVisible();
+  expect(await link.getAttribute('href')).toContain('customer=No-such-customer');
+  await page.keyboard.press('Escape');
+  await page.goto('/planning?tab=forecast&events=show&region=India');
+  await expect(page.getByRole('table', { name: 'Forecast event calendar', exact: true })).toBeVisible();
+  await page.getByRole('heading', { name: 'Supplied event calendar', exact: true }).scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: '../outputs/ui-event-calendar-mobile.png' });
+});
+
+test('event calendar clears pins on deliberate run changes and invalid pins fail closed', async ({ page }) => {
+  await page.goto('/planning?tab=forecast&events=show');
+  await expect(page).toHaveURL(/event_calendar_id=/);
+  await page.getByText('Change run', { exact: true }).click();
+  await page.getByLabel('Saved run ID').fill('20261128T063047Z_378d95e8');
+  await page.getByRole('button', { name: 'Open saved run', exact: true }).click();
+  await expect(page).not.toHaveURL(/event_calendar_id=/);
+  await expect(page.getByText('No saved event calendar. Run celeris event-calendar first.', { exact: true })).toBeVisible();
+  await page.goto('/planning?tab=forecast&events=show&event_calendar_id=absent');
+  await expect(page.getByRole('alert')).toContainText('No saved event calendar.');
+  await expect(page).toHaveURL(/event_calendar_id=absent/);
+  await expect(page.getByRole('table', { name: 'Forecast event calendar', exact: true })).toHaveCount(0);
+});

@@ -19,6 +19,7 @@ export function changeQuery(values: Record<string, string | string[] | null>, re
   const url = new URL(window.location.href);
   if ('run_id' in values || filters.some(key => key in values)) url.searchParams.delete('reconciliation_page');
   if ('run_id' in values || 'origin' in values || filters.some(key => key in values)) url.searchParams.delete('interval_page');
+  if ('run_id' in values || 'event_population' in values || filters.some(key => key in values)) url.searchParams.delete('event_page');
   // Initial active-run pinning must retain explicit evidence IDs from a deep
   // link. Only a deliberate change from an existing run clears its evidence.
   if ('run_id' in values && values.run_id !== url.searchParams.get('run_id') && (url.searchParams.has('run_id') || values.run_id === null)) {
@@ -26,6 +27,7 @@ export function changeQuery(values: Record<string, string | string[] | null>, re
     url.searchParams.delete('interval_comparison_id');
     url.searchParams.delete('scenario_id');
     url.searchParams.delete('procurement_review_id');
+    url.searchParams.delete('event_calendar_id');
   }
   for (const [key, value] of Object.entries(values)) {
     url.searchParams.delete(key);
@@ -48,6 +50,7 @@ export function apiUrl(endpoint: string, params: URLSearchParams, scoped = true,
   if ((endpoint === 'exceptions' || endpoint === 'drivers' || endpoint === 'anomalies' || (endpoint.startsWith('anomalies/') && endpoint !== 'anomalies/timeline')) && params.has('detection_id')) query.set('detection_id', params.get('detection_id')!);
   if (endpoint.startsWith('launch-support') && params.has('launch_audit_id')) query.set('launch_audit_id', params.get('launch_audit_id')!);
   if (endpoint === 'intervals' && params.has('interval_comparison_id')) query.set('interval_comparison_id', params.get('interval_comparison_id')!);
+  if (endpoint.startsWith('event-calendar') && params.has('event_calendar_id')) query.set('event_calendar_id', params.get('event_calendar_id')!);
   if (scoped) for (const key of filters) for (const value of params.getAll(key)) query.append(key, value);
   for (const [key, value] of Object.entries(extra)) if (value) query.set(key, value);
   query.sort();
@@ -73,12 +76,15 @@ export function useApi<T = Row>(url: string | null) {
       if (launchAudit && value.launch_audit_id !== launchAudit) throw new Error('Launch evidence bundle mismatch. Reload this workspace.');
       const intervalComparison = new URL(url, window.location.origin).searchParams.get('interval_comparison_id');
       if (intervalComparison && value.interval_comparison_id !== intervalComparison) throw new Error('Interval comparison mismatch. Reload this workspace.');
+      const eventCalendar = new URL(url, window.location.origin).searchParams.get('event_calendar_id');
+      if (eventCalendar && value.event_calendar_id !== eventCalendar) throw new Error('Event calendar mismatch. Reload this workspace.');
       if (!controller.signal.aborted) {
         // Cache only immutable pinned responses, never the active-run bootstrap.
         const detectionPinned = !value.detection_id || new URL(url, window.location.origin).searchParams.get('detection_id') === value.detection_id;
         const launchPinned = !value.launch_audit_id || launchAudit === value.launch_audit_id;
         const intervalPinned = !value.interval_comparison_id || intervalComparison === value.interval_comparison_id;
-        if (pinned && detectionPinned && launchPinned && intervalPinned && value.cacheable !== false) { if (cache.size > 120) cache.delete(cache.keys().next().value!); cache.set(url, value); }
+        const eventPinned = !value.event_calendar_id || eventCalendar === value.event_calendar_id;
+        if (pinned && detectionPinned && launchPinned && intervalPinned && eventPinned && value.cacheable !== false) { if (cache.size > 120) cache.delete(cache.keys().next().value!); cache.set(url, value); }
         setState({ key: url, data: value });
       }
     }).catch(error => { if (!controller.signal.aborted) setState({ key: url, error: error.message }); });
