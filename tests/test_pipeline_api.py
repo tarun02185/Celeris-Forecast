@@ -92,3 +92,42 @@ def test_api_without_active_run(tmp_path):
     with TestClient(create_app(tmp_path)) as client:
         assert client.get("/api/health").json()["status"] == "no_active_run"
         assert client.get("/api/overview").status_code == 503
+
+
+def test_multiselect_filters_facets_and_pinned_exports(tiny_run):
+    root, path, _, _, _ = tiny_run
+    with TestClient(create_app(root / "outputs")) as client:
+        params = [("run_id", path.name), ("region", "India"), ("region", "Europe")]
+        assert client.get("/api/forecast", params=params).json()["total"] == 19
+        assert client.get("/api/forecast", params=params + [("customer", "Unknown")]).json()["total"] == 0
+        assert client.get("/api/forecast", params=[("sku", "PMP-001"), ("sku", "x' OR 1=1 --")]).json()["total"] == 19
+        facets = client.get("/api/filters", params=params).json()
+        assert facets["filters"]["sku_id"] == ["PMP-001"]
+        assert facets["counts"]["sku_id"][0]["assignment_rows"] > 19
+        # Ignore the facet's own selection, but respect the other dimensions.
+        facets = client.get("/api/filters", params={"family": "Unknown", "run_id": path.name}).json()
+        assert facets["filters"]["family"] == ["Parts"]
+        assert facets["filters"]["sku_id"] == []
+        facets = client.get("/api/filters", params={"sku": "Unknown", "run_id": path.name}).json()
+        assert facets["filters"]["family"] == ["Parts"]  # Parent family can recover an invalid child selection.
+        export = client.get("/api/export/submission", params=params + [("customer", "Unknown")])
+        assert export.content == (path / "submission.csv").read_bytes()
+        assert export.headers["X-Celeris-Run"] == path.name
+
+
+def test_optional_ui_serves_deep_links_without_hiding_api_errors(tmp_path):
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "assets").mkdir()
+    (ui / "index.html").write_text("<html>Celeris</html>")
+    (ui / "assets" / "app.js").write_text("console.log('fixture')")
+    with TestClient(create_app(tmp_path / "outputs", ui)) as client:
+        for route in ["/", "/overview", "/demand?tab=explorer", "/planning", "/evidence", "/missing-workspace"]:
+            assert client.get(route).text == "<html>Celeris</html>"
+        assert client.get("/assets/app.js").status_code == 200
+        assert client.get("/api/missing").status_code == 404
+        assert client.get("/api/overview").status_code == 503
+        assert client.get("/assets/missing.js").status_code == 404
+        assert client.get("/docs").status_code == 200
+    with pytest.raises(ValueError, match="UI build missing"):
+        create_app(tmp_path, tmp_path / "missing")

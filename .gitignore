@@ -7,6 +7,7 @@ __pycache__/
 outputs/
 node_modules/
 dist/
+*.tsbuildinfo
 docs/
 *.zip
 *.pdf

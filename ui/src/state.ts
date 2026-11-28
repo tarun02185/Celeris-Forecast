@@ -1,0 +1,71 @@
+import { useEffect, useState, useSyncExternalStore } from 'react';
+
+export const filters = ['family', 'sku', 'region', 'channel', 'customer'] as const;
+export const fields = { family: 'family', sku: 'sku_id', region: 'region', channel: 'channel', customer: 'customer_name' };
+export type Filter = typeof filters[number];
+export type Row = Record<string, any>;
+export const tabs: Record<string, [string, string][]> = {
+  '/demand': [['explorer', 'Explorer'], ['lifecycle', 'Lifecycle'], ['stockouts', 'Stockouts'], ['drivers', 'Macro drivers']],
+  '/planning': [['forecast', 'Forecast'], ['accuracy', 'Accuracy'], ['scenarios', 'What-if'], ['procurement', 'Procurement']],
+  '/evidence': [['health', 'Data health'], ['anomalies', 'Anomalies']],
+};
+const subscribe = (callback: () => void) => { window.addEventListener('popstate', callback); return () => window.removeEventListener('popstate', callback); };
+export function useLocation() { return new URL(useSyncExternalStore(subscribe, () => window.location.href)); }
+export function navigate(url: URL, replace = false) {
+  window.history[replace ? 'replaceState' : 'pushState']({}, '', url);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+export function changeQuery(values: Record<string, string | string[] | null>, replace = false) {
+  const url = new URL(window.location.href);
+  for (const [key, value] of Object.entries(values)) {
+    url.searchParams.delete(key);
+    if (value !== null) for (const v of Array.isArray(value) ? value : [value]) url.searchParams.append(key, v);
+  }
+  navigate(url, replace);
+}
+export function workspace(path: string, tab?: string) {
+  const url = new URL(window.location.href);
+  url.pathname = path;
+  for (const key of ['tab', 'drawer', 'issue_id', 'page', 'panel']) url.searchParams.delete(key);
+  const remembered = tab || sessionStorage.getItem('celeris-tab-' + path);
+  if (remembered && tabs[path]?.some(([id]) => id === remembered)) url.searchParams.set('tab', remembered);
+  navigate(url);
+  window.scrollTo(0, 0);
+}
+export function apiUrl(endpoint: string, params: URLSearchParams, scoped = true, extra: Record<string, string> = {}) {
+  const query = new URLSearchParams();
+  if (params.has('run_id')) query.set('run_id', params.get('run_id')!);
+  if (scoped) for (const key of filters) for (const value of params.getAll(key)) query.append(key, value);
+  for (const [key, value] of Object.entries(extra)) if (value) query.set(key, value);
+  query.sort();
+  return '/api/' + endpoint + '?' + query.toString();
+}
+const cache = new Map<string, any>();
+export function useApi<T = Row>(url: string | null) {
+  const [state, setState] = useState<{ key: string | null; data?: T; error?: string }>({ key: null });
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    if (!url) return;
+    if (cache.has(url)) { setState({ key: url, data: cache.get(url) }); return; }
+    const controller = new AbortController();
+    setState({ key: url });
+    fetch(url, { signal: controller.signal }).then(async response => {
+      const value = await response.json();
+      if (!response.ok) throw new Error(typeof value.detail === 'string' ? value.detail : 'The request could not be completed. Check the selected filters.');
+      const pinned = new URL(url, window.location.origin).searchParams.get('run_id');
+      if (pinned && value.run_id !== pinned) throw new Error('Run mismatch. Reload this workspace.');
+      if (!controller.signal.aborted) {
+        // Cache only immutable pinned responses, never the active-run bootstrap.
+        if (pinned) { if (cache.size > 120) cache.delete(cache.keys().next().value!); cache.set(url, value); }
+        setState({ key: url, data: value });
+      }
+    }).catch(error => { if (!controller.signal.aborted) setState({ key: url, error: error.message }); });
+    return () => controller.abort();
+  }, [url, attempt]);
+  return { data: state.key === url ? state.data : undefined, error: state.key === url ? state.error : undefined,
+    loading: !!url && (state.key !== url || (!state.data && !state.error)), retry: () => { if (url) cache.delete(url); retry(n => n + 1); } };
+}
+export const number = (value: unknown, compact = false) => value == null ? '—' : new Intl.NumberFormat('en-US', { maximumFractionDigits: 1, notation: compact ? 'compact' : 'standard' }).format(Number(value));
+export const money = (value: unknown) => value == null ? 'Unavailable' : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(Number(value));
+export const percent = (value: unknown) => value == null ? '—' : new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 }).format(Number(value));
+export const month = (value: unknown) => value ? new Date(String(value).slice(0, 7) + '-01T00:00:00Z').toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—';

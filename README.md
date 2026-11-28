@@ -2,7 +2,7 @@
 
 Local, auditable demand forecasting for the supplied MKS dataset. Project specifications live in the local `docs/` folder, which is intentionally excluded from Git. The supplied input ZIP/PDF, generated outputs and local environments are also excluded; place your input archive in the project directory before running the pipeline.
 
-The backend provides an audited Python pipeline, two provisional baselines, origin-local development backtests, estimated price/revenue schedules, immutable Parquet/DuckDB artifacts and a read-only FastAPI service. It produces the complete **58,219-row submission**. The React control tower and stronger forecasting models remain under development.
+The backend provides an audited Python pipeline, two provisional baselines, origin-local development backtests, estimated price/revenue schedules, immutable Parquet/DuckDB artifacts and a read-only FastAPI service. It produces the complete **58,219-row submission**. A local React control tower now exposes four workspaces with shared filters, run pinning, timelines, forecast/accuracy tables and source evidence. Advanced analytical and planning capabilities remain under development.
 
 ## Run locally
 
@@ -17,7 +17,7 @@ uv run celeris validate
 uv run celeris serve --port 8000
 ```
 
-The API binds to loopback. Open [API documentation](http://127.0.0.1:8000/docs) or [health](http://127.0.0.1:8000/api/health). A React interface is not implemented yet.
+The API binds to loopback. Open [API documentation](http://127.0.0.1:8000/docs) or [health](http://127.0.0.1:8000/api/health). To include the React interface, build it and use `serve --ui ui/dist` as described below.
 
 This workspace already has an isolated `.venv` and a local uv bootstrap in `.tools/bin/uv.exe`. Without putting uv on PATH:
 
@@ -30,6 +30,34 @@ This workspace already has an isolated `.venv` and a local uv bootstrap in `.too
 ```
 
 The Anaconda interpreter supplies Python 3.12.7; project packages live in `.venv`. Its base packages were not modified. The baseline estimators and original CatBoost reference run on CPU. GPU environment setup and benchmarking remain deferred. Dependencies are pinned in `uv.lock`.
+
+## Local control tower
+
+Node.js 24 or later is required for the UI. Its dependencies are pinned separately in `ui/package-lock.json`; Python continues to use the existing environment and `uv.lock`.
+
+```powershell
+npm --prefix ui ci
+npm --prefix ui run build
+& ./.venv/Scripts/python.exe -m celeris.cli serve --ui ui/dist --port 8000
+```
+
+Open [Celeris](http://127.0.0.1:8000/overview). The API and built UI share the same loopback server, including direct links to `/overview`, `/demand`, `/planning` and `/evidence`. The API remains usable without a UI build when `--ui` is omitted. For hot reload, run the API on port 8000 and `npm --prefix ui run dev` in a second terminal; Vite proxies `/api` to that server.
+
+The Stitch light shell uses a 224 px rail, five searchable multi-select filters, horizontal workspace tabs and shared Radix evidence/download drawers. Archivo, Plus Jakarta Sans and Source Code Pro are bundled locally with their OFL licences under `ui/public/assets/licenses/`; fonts and charts need no runtime CDN. ECharts loads as a separate chunk. Below 1024 px, navigation and filters become accessible drawers; compact tables scroll within their panels.
+
+The initial active run is resolved once and written into the URL. All analytical requests, evidence and exports then use that run until an explicit run change. Change run accepts another saved ID, including an inactive M1F benchmark, without changing the active pointer. Browser Back/Forward restores filters and tabs; workspace navigation remembers the last tab. Units/revenue and recent/full-history choices persist in the URL. Old requests are cancelled or ignored when scope changes. Evidence/download drawers replace one another, close with Escape and restore focus.
+
+Available views include Overview's real demand/revenue timeline and evidence worklist; Demand Explorer's historical observations and target states; Forecast's point/integer/revenue detail; development Accuracy by model, horizon, family, region or label basis; and Data health/Anomalies with original source rows. Chart data has an accessible table alternative. Quality summaries are explicitly full-run; issue registers apply commercial filters to attributable rows. Downloaded submissions and other artifacts always remain full-run, with counts, scope and SHA-256 displayed. Missing data is shown as unavailable, and empty selections do not fabricate zero demand.
+
+This completes the workspace-shell step, not Gate B or the final 12-capability scope. Mix panels, seasonal-profile/linked anomaly charts, advanced detectors, dedicated lifecycle/stockout/driver views, ranked planner exceptions, arbitrary timeline date ranges, filtered exports, scenarios, procurement and calibrated intervals remain follow-up work. Their tabs show explicit unavailable states where appropriate. No controls train models, activate runs or evaluate the locked holdout.
+
+With the built UI/API running against a complete development-backtest run, run browser checks in a second terminal:
+
+```powershell
+npm --prefix ui test
+```
+
+The browser suite uses installed Microsoft Edge on Windows; on other systems install Playwright Chromium with `cd ui` followed by `npx playwright install chromium`. Seven browser checks cover real API integration, run/filter persistence, Back/Forward, family/SKU dependencies, evidence/download focus, full-run exports, recovery from failures/empty states, stale responses, mobile overflow and local font/chart loading. Screenshots and failure traces go to ignored `outputs/`. The Python suite has 51 passing tests, including OR-within/AND-between filters, faceted options, pinned exports and optional SPA deep links. TypeScript and the production build pass. The original M1 and M1F benchmark/submission artifacts remain unchanged.
 
 ## Implemented behavior
 
@@ -65,7 +93,7 @@ The Anaconda interpreter supplies Python 3.12.7; project packages live in `.venv
 | `/api/issues`, `/api/evidence/{issue_id}` | Scoped issue register and original source evidence |
 | `/api/downloads`, `/api/export/{kind}` | Allowlisted, hash-checked full-run artifacts |
 
-Pass `run_id` to pin a request. Filters are `family`, `sku`, `region`, `channel`, `customer`; row endpoints also accept `limit` (maximum 1,000) and `offset`. Filter values are bound SQL parameters. All downloads currently have explicit `full_run` scope; official submission always ignores filters. The quality summary is also explicitly full-run. Filtered analytical exports and filtered quality summaries remain follow-up work.
+Pass `run_id` to pin a request. Filters are `family`, `sku`, `region`, `channel`, `customer`; repeat query parameters for multiple selections, e.g. `region=India&region=Europe`. Values are OR within a dimension and AND between dimensions, using bound SQL parameters. Faceted options respect other dimensions; family options omit the child SKU restriction so the UI can clear incompatible SKUs on a family change. Facet counts are history/test assignment rows, not demand totals or distinct series. Row endpoints also accept `limit` (maximum 1,000) and `offset`. All downloads currently have explicit `full_run` scope; official submission always ignores filters. The quality summary is also explicitly full-run. Filtered analytical exports and filtered quality summaries remain follow-up work.
 
 Accuracy accepts `group_by=overall|horizon|family|region|actual_basis`, `model_id=B1|B2|M1|M1F` and `origin=YYYY-MM`. Candidates return no rows for runs without their benchmark. WAPE/bias are fractions (`0.10` means 10%); positive bias is overforecast. Zero actual-demand denominators return null. Filtered metrics recompute additive error and actual totals instead of averaging percentages. Overview revenue totals remain null if any selected nonzero-demand row is unpriced.
 
@@ -157,4 +185,4 @@ M1F's pooled WAPE is 34.20%, versus M1's 34.27% (0.18% relative improvement), bu
 
 The comparison took 238.64 seconds, including 74.92 seconds for the two selector-plus-refit stages, which selected 93 and 72 iterations. This timing reuses saved M1 examples and does not include rebuilding the original pipeline. Both original M1 inference checks and both M1F save/reload checks had zero maximum prediction difference. All 59 derived artifacts and the 58,219-row submission passed validation. Original B1/B2/M1 predictions and submission bytes were preserved; pinned API checks returned both M1F folds, all 38 horizon slices, empty-filter results and the identical submission download. All 45 tests pass, with two dependency deprecation warnings.
 
-The local `docs/07-Implementation-Status.md` tracks detailed implementation progress. The current quarterly distribution-shift protocol has a calendar-support no-go and remains disabled. The four React workspaces, advanced detectors, calibrated uncertainty, scenarios and procurement remain in the committed final scope.
+The local `docs/07-Implementation-Status.md` tracks detailed implementation progress. The current quarterly distribution-shift protocol has a calendar-support no-go and remains disabled. The four React workspaces now provide the local shell and existing evidence views; advanced detectors, calibrated uncertainty, scenarios, procurement and the remaining analytical views stay in the committed final scope.

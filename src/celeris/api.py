@@ -5,25 +5,27 @@ from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .storage import file_hash, read_catalog, resolve_run
 
 
 class Filters(BaseModel):
-    family: str | None = None
-    sku: str | None = None
-    region: str | None = None
-    channel: str | None = None
-    customer: str | None = None
+    family: list[str] | str | None = None
+    sku: list[str] | str | None = None
+    region: list[str] | str | None = None
+    channel: list[str] | str | None = None
+    customer: list[str] | str | None = None
 
     def sql(self, alias=""):
         clauses, params = [], []
         for query, column in {"family": "family", "sku": "sku_id", "region": "region", "channel": "channel", "customer": "customer_name"}.items():
             value = getattr(self, query)
-            if value is not None:
-                clauses.append(f"{alias}{column} = ?")
-                params.append(value)
+            if value:
+                values = value if isinstance(value, list) else [value]
+                clauses.append(f"{alias}{column} IN ({','.join('?' for _ in values)})")
+                params.extend(values)
         return (" AND " + " AND ".join(clauses)) if clauses else "", params
 
 
@@ -32,7 +34,7 @@ def records(cursor):
     return json.loads(cursor.df().to_json(orient="records", date_format="iso"))
 
 
-def create_app(output=Path("outputs")):
+def create_app(output=Path("outputs"), ui_directory=None):
     output = Path(output).resolve()
     app = FastAPI(title="Celeris analytical API", version="0.1.0")
 
@@ -45,7 +47,12 @@ def create_app(output=Path("outputs")):
             raise HTTPException(409, str(error))
 
     Run = Annotated[tuple, Depends(selected_run)]
-    Scope = Annotated[Filters, Depends()]
+    def query_filters(family: list[str] | None = Query(None), sku: list[str] | None = Query(None),
+                      region: list[str] | None = Query(None), channel: list[str] | None = Query(None),
+                      customer: list[str] | None = Query(None)):
+        return Filters(family=family, sku=sku, region=region, channel=channel, customer=customer)
+
+    Scope = Annotated[Filters, Depends(query_filters)]
 
     @app.get("/api/health")
     def health():
@@ -60,14 +67,21 @@ def create_app(output=Path("outputs")):
         return selected[1]
 
     @app.get("/api/filters")
-    def filter_options(selected: Run):
+    def filter_options(selected: Run, filters: Scope):
         _, manifest = selected
         with read_catalog(output, manifest["run_id"]) as (db, _):
             combined = "(SELECT family,sku_id,region,channel,customer_name FROM observation UNION ALL SELECT family,sku_id,region,channel,customer_name FROM test_key)"
-            result = {}
-            for field in ["family", "sku_id", "region", "channel", "customer_name"]:
-                result[field] = [r[0] for r in db.execute(f"SELECT DISTINCT {field} FROM {combined} WHERE {field} IS NOT NULL ORDER BY 1").fetchall()]
-            return {"run_id": manifest["run_id"], "filters": result}
+            result, counts = {}, {}
+            for query, field in {"family": "family", "sku": "sku_id", "region": "region", "channel": "channel", "customer": "customer_name"}.items():
+                # A facet respects every other dimension and permits OR selections within itself.
+                cleared = {query: None}
+                if query == "family":
+                    cleared["sku"] = None  # Family is the parent facet; changing it may clear invalid SKUs.
+                clause, params = filters.model_copy(update=cleared).sql()
+                rows = db.execute(f"SELECT {field}, COUNT(*) FROM {combined} WHERE {field} IS NOT NULL AND {field} <> ''" + clause + " GROUP BY 1 ORDER BY 1", params).fetchall()
+                result[field] = [r[0] for r in rows]
+                counts[field] = [{"value": r[0], "assignment_rows": r[1]} for r in rows]
+            return {"run_id": manifest["run_id"], "filters": result, "counts": counts}
 
     @app.get("/api/overview")
     def overview(selected: Run, filters: Scope):
@@ -207,5 +221,17 @@ def create_app(output=Path("outputs")):
         if target.parent != path or not target.is_file() or file_hash(target) != artifact["sha256"]:
             raise HTTPException(409, "Artifact integrity failure")
         return FileResponse(target, filename=target.name, headers={"X-Celeris-Run": manifest["run_id"], "X-Export-Scope": "full_run"})
+
+    if ui_directory is not None:
+        ui = Path(ui_directory).resolve()
+        if not (ui / "index.html").is_file():
+            raise ValueError("UI build missing; run npm ci and npm run build in ui/ first")
+        app.mount("/assets", StaticFiles(directory=ui / "assets"), name="ui_assets")
+
+        @app.get("/{route:path}", include_in_schema=False)
+        def ui_page(route: str):
+            if route == "api" or route.startswith("api/"):
+                raise HTTPException(404, "Unknown API endpoint")
+            return FileResponse(ui / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app

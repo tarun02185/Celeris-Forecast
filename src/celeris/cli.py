@@ -29,6 +29,7 @@ def main():
     serve = sub.add_parser("serve", help="Start the read-only local API")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--ui", type=Path, help="Serve a built local UI, for example ui/dist")
     args = parser.parse_args()
     if args.command == "pipeline":
         logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -54,7 +55,7 @@ def main():
     else:
         import uvicorn
         from .api import create_app
-        uvicorn.run(create_app(args.output), host="127.0.0.1", port=args.port)
+        uvicorn.run(create_app(args.output, args.ui), host="127.0.0.1", port=args.port)
 
 
 if __name__ == "__main__":
