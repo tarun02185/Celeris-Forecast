@@ -18,6 +18,7 @@ from .launch import resolve_launch_audit
 from .intervals import interval_metrics, load_interval_evidence
 from .reconciliation import LEVELS, POLICY as RECONCILIATION_POLICY, Level, reconcile_selection
 from .scenarios import ScenarioRequest, ScenarioService, scenario_options, scenario_package
+from .procurement import ProcurementReview, list_reviews, load_review, options as procurement_options, save_review
 from .stockouts import filter_stockouts, load_stockouts, stockout_summary, stockout_timeline
 from .storage import file_hash, read_catalog, resolve_run, validate_artifacts
 
@@ -179,6 +180,44 @@ def create_app(output=Path("outputs"), ui_directory=None):
             return Response(content, media_type='application/zip', headers={
                 'Content-Disposition': f'attachment; filename="scenario_{scenario_id}.zip"',
                 'X-Celeris-Run': job['base_run_id'], 'X-Export-Scope': 'frozen_scenario'})
+        except (ValueError, FileNotFoundError) as error:
+            raise scenario_error(error)
+
+    @app.get('/api/procurement/options')
+    def procurement_inputs(selected: Run, filters: Scope):
+        try:
+            return procurement_options(output, selected[1]['run_id'], filters)
+        except (ValueError, FileNotFoundError) as error:
+            raise scenario_error(error)
+
+    @app.post('/api/procurement/reviews', status_code=201)
+    def create_procurement_review(request: ProcurementReview):
+        try:
+            return save_review(output, request)
+        except (ValueError, FileNotFoundError) as error:
+            raise scenario_error(error)
+
+    @app.get('/api/procurement/reviews')
+    def procurement_reviews(selected: Run, limit: int = Query(20, ge=1, le=100)):
+        try:
+            return {'run_id': selected[1]['run_id'], 'reviews': list_reviews(output, selected[1]['run_id'], limit), 'cacheable': False}
+        except (ValueError, FileNotFoundError) as error:
+            raise scenario_error(error)
+
+    @app.get('/api/procurement/reviews/{review_id}')
+    def procurement_review(review_id: str, run_id: str | None = None):
+        try:
+            return load_review(output, review_id, run_id)
+        except (ValueError, FileNotFoundError) as error:
+            raise scenario_error(error)
+
+    @app.get('/api/procurement/reviews/{review_id}/export')
+    def procurement_review_export(review_id: str, run_id: str | None = None):
+        try:
+            report = load_review(output, review_id, run_id)
+            return Response(json.dumps(report, indent=2, allow_nan=False) + '\n', media_type='application/json', headers={
+                'Content-Disposition': f'attachment; filename="procurement_readiness_{review_id}.json"',
+                'X-Celeris-Run': report['run_id'], 'X-Export-Scope': 'frozen_review'})
         except (ValueError, FileNotFoundError) as error:
             raise scenario_error(error)
 

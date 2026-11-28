@@ -25,6 +25,7 @@ export function changeQuery(values: Record<string, string | string[] | null>, re
     url.searchParams.delete('detection_id'); url.searchParams.delete('launch_audit_id'); url.searchParams.delete('issue_id');
     url.searchParams.delete('interval_comparison_id');
     url.searchParams.delete('scenario_id');
+    url.searchParams.delete('procurement_review_id');
   }
   for (const [key, value] of Object.entries(values)) {
     url.searchParams.delete(key);
