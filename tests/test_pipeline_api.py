@@ -62,6 +62,9 @@ def test_api_filters_evidence_pagination_and_exports(tiny_run):
         assert client.get("/api/forecast", params={"sku": "x' OR 1=1 --"}).json()["total"] == 0
         assert client.get("/api/history?limit=1001").status_code == 422
         assert client.get("/api/overview").json()["forecast_units"] == 0
+        bounds = {"history_start": "2019-01", "history_end": "2026-10", "forecast_end": "2028-05"}
+        assert client.get("/api/overview").json()["timeline"] == bounds
+        assert client.get("/api/overview?region=Europe").json()["timeline"] == bounds
         assert client.get("/api/accuracy").status_code == 409
         assert client.get("/api/prices?region=Europe").json()["total"] == 0
         assert client.get("/api/prices?region=India").json()["total"] > 0

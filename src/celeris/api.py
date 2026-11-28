@@ -112,6 +112,8 @@ def create_app(output=Path("outputs"), ui_directory=None):
                 "ON f.run_id=t.run_id AND f.test_row_index=t.test_row_index WHERE t.run_id = ?" + filters.sql("t.")[0] + " GROUP BY t.month ORDER BY t.month",
                 [manifest["run_id"], *params]))
         return {"run_id": manifest["run_id"], "checkpoint": manifest["checkpoint"], "history": history,
+                "timeline": {"history_start": manifest["config"]["history_start"],
+                             "history_end": manifest["cutoff_month"], "forecast_end": manifest["config"]["forecast_end"]},
                 "forecast": forecast, "forecast_units": sum(r["baseline_point"] for r in forecast),
                 "exported_forecast_units": sum(r["exported_units"] for r in forecast),
                 "forecast_revenue": sum(r["estimated_revenue_usd"] for r in forecast) if forecast and all(r["estimated_revenue_usd"] is not None for r in forecast) else None,

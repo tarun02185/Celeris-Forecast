@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ECharts } from 'echarts/core';
 import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from 'lucide-react';
 import { apiUrl, changeQuery, fields, filters, month, number, useApi, useLocation, type Filter, type Row } from './state';
+import { rangeError, timelineWindow } from './timeline';
 
 export function Panel({ title, note, action, children, className = '' }: { title: string; note?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return <section className={'panel ' + className}><div className="panel-heading"><div><h2>{title}</h2>{note && <p>{note}</p>}</div>{action}</div>{children}</section>;
@@ -65,15 +66,19 @@ export function Timeline({ overview, historyOnly = false }: { overview: Row; his
   const setRevenue = (value: boolean) => changeQuery({ metric: value ? 'revenue' : null });
   const [table, setTable] = useState(false);
   const full = location.searchParams.get('history') === 'full';
-  const setFull = (value: boolean) => changeQuery({ history: value ? 'full' : null });
+  const setFull = (value: boolean) => changeQuery({ history: value ? 'full' : null, start_month: null, end_month: null });
+  const window = timelineWindow(overview, location.searchParams, historyOnly);
+  const [start, setStart] = useState(window.start);
+  const [end, setEnd] = useState(window.end);
+  const [inputError, setInputError] = useState<string>();
+  useEffect(() => { setStart(window.start); setEnd(window.end); setInputError(undefined); }, [window.start, window.end]);
   const [chartError, setChartError] = useState(false);
   const node = useRef<HTMLDivElement>(null);
-  const history: Row[] = full ? overview.history : overview.history.slice(-24);
-  const future: Row[] = historyOnly ? [] : overview.forecast;
-  const data: Row[] = [...history.map(row => ({ ...row, part: 'History' })), ...future.map(row => ({ ...row, part: 'Forecast' }))];
-  const key = JSON.stringify([history, future, revenue, table]);
+  const data = window.rows;
+  const boundaryVisible = !historyOnly && data.some(row => row.month === window.forecastStart);
+  const key = JSON.stringify([data, revenue, table, boundaryVisible, window.error]);
   useEffect(() => {
-    if (!node.current || table) return;
+    if (!node.current || table || !window.hasData || window.error) return;
     let chart: ECharts | undefined;
     let observer: ResizeObserver | undefined;
     let disposed = false;
@@ -94,14 +99,24 @@ export function Timeline({ overview, historyOnly = false }: { overview: Row; his
       yAxis: { type: 'value', name: revenue ? 'USD' : 'Units', axisLabel: { formatter: (v: number) => number(v, true) } },
       series: series.filter(s => !historyOnly || !s.name.toLowerCase().includes('forecast')).map((s, i) => ({ type: 'line', name: s.name, data: s.data, connectNulls: false, showSymbol: false,
         itemStyle: { color: s.color }, lineStyle: { width: 2, type: s.dash ? 'dashed' : 'solid' },
-        markLine: i === 0 && future.length ? { symbol: 'none', label: { formatter: 'Forecast', position: 'insideEndTop' }, lineStyle: { color: '#72787E', type: 'dashed' }, data: [{ xAxis: month(future[0].month) }] } : undefined })) });
+        markLine: i === 0 && boundaryVisible ? { symbol: 'none', label: { formatter: 'Forecast', position: 'insideEndTop' }, lineStyle: { color: '#72787E', type: 'dashed' }, data: [{ xAxis: month(window.forecastStart) }] } : undefined })) });
     observer = new ResizeObserver(() => chart?.resize()); observer.observe(node.current);
     }).catch(() => { if (!disposed) setChartError(true); });
     return () => { disposed = true; observer?.disconnect(); chart?.dispose(); };
   }, [key, table]);
   return <Panel title={historyOnly ? 'Demand through time' : 'History into the forecast horizon'} note="Calendar months · Gaps remain unknown · No calibrated range available" action={<div className="segmented"><button aria-pressed={!revenue} onClick={() => setRevenue(false)}>Units</button><button aria-pressed={revenue} onClick={() => setRevenue(true)}>Revenue</button></div>}>
-    <div className="chart-toolbar"><label><input type="checkbox" checked={full} onChange={e => setFull(e.target.checked)}/> Full history</label><button onClick={() => setTable(!table)}>{table ? 'Show chart' : 'Show data table'}</button></div>
+    <div className="chart-toolbar"><label><input type="checkbox" checked={full && !window.custom} onChange={e => setFull(e.target.checked)}/> Full history</label><button onClick={() => setTable(!table)}>{table ? 'Show chart' : 'Show data table'}</button></div>
+    <form className="timeline-range" noValidate onSubmit={event => {
+      event.preventDefault(); const error = rangeError(start, end); setInputError(error);
+      if (!error) changeQuery({ start_month: start, end_month: end });
+    }}>
+      <label>Start month<input type="month" aria-label="Timeline start month" value={start} onChange={event => setStart(event.target.value)}/></label>
+      <label>End month<input type="month" aria-label="Timeline end month" value={end} onChange={event => setEnd(event.target.value)}/></label>
+      <button type="submit">Apply range</button><button type="button" disabled={!window.custom} onClick={() => changeQuery({ start_month: null, end_month: null })}>Reset range</button>
+    </form>
+    {(inputError || window.error) && <p role="alert">{inputError || window.error}</p>}
+    <p className="note">Inclusive timeline viewport{!window.error && `: ${month(window.start)} – ${month(window.end)}`}. {historyOnly ? `History ends ${month(overview.timeline.history_end)}. ` : `Forecast begins ${month(window.forecastStart)}. `}Headlines, detail registers and downloads keep their full selected scope.</p>
     {chartError && <p role="alert">Chart could not load. Use the data table to inspect the saved values.</p>}
-    {table ? <DataTable caption="Monthly history and forecast" rows={data} columns={[{ key: 'month', label: 'Month', render: r => month(r.month) }, { key: 'part', label: 'Basis' }, ...(revenue ? [{ key: 'observed_revenue_usd', label: 'Observed USD', numeric: true, render: (r: Row) => number(r.observed_revenue_usd) }, { key: 'estimated_revenue_usd', label: 'Estimated USD', numeric: true, render: (r: Row) => number(r.estimated_revenue_usd) }] : [{ key: 'actual_shipments', label: 'Shipments', numeric: true, render: (r: Row) => number(r.actual_shipments) }, { key: 'known_requested', label: 'Known requests', numeric: true, render: (r: Row) => number(r.known_requested) }, { key: 'baseline_point', label: 'B1 point', numeric: true, render: (r: Row) => number(r.baseline_point) }])]} /> : <div className="chart" ref={node} role="img" aria-label="Monthly time series. Use Show data table for accessible values."/>}
+    {window.error ? null : !window.hasData ? <p role="status" className="empty">No saved timeline data intersects this range and selection. Choose another range or reset it.</p> : table ? <DataTable caption="Monthly history and forecast" rows={data} columns={[{ key: 'month', label: 'Month', render: r => month(r.month) }, { key: 'part', label: 'Basis' }, ...(revenue ? [{ key: 'observed_revenue_usd', label: 'Observed USD', numeric: true, render: (r: Row) => number(r.observed_revenue_usd) }, { key: 'estimated_revenue_usd', label: 'Estimated USD', numeric: true, render: (r: Row) => number(r.estimated_revenue_usd) }] : [{ key: 'actual_shipments', label: 'Shipments', numeric: true, render: (r: Row) => number(r.actual_shipments) }, { key: 'known_requested', label: 'Known requests', numeric: true, render: (r: Row) => number(r.known_requested) }, { key: 'baseline_point', label: 'B1 point', numeric: true, render: (r: Row) => number(r.baseline_point) }])]} /> : <div className="chart" ref={node} role="img" aria-label="Monthly time series. Use Show data table for accessible values."/>}
   </Panel>;
 }

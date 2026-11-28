@@ -328,6 +328,14 @@ Full-data bank `20261128T151940399127Z_248385b1`, attached to original M1 run `2
 
 These overlapping rows are not independent observations. Complete series paths do not cover every series at a shared origin, so a later joint uncertainty candidate needs an explicit missing-component and dependence policy. No intervals are enabled by these counts. Validation: **120 Python tests pass**; all 148 protected run/pointer files remain byte-identical, and both original M1/M1F submissions revalidate at 58,219 rows. Verification: `outputs/residual-bank-verification.json`. No UI, dependency or lockfile changes were made; the previous UI checkpoint remains 22 passing browser checks and a successful production build.
 
+### Timeline month ranges
+
+Overview, Demand Explorer and Forecast share inclusive month controls. `start_month=YYYY-MM&end_month=YYYY-MM` pins a custom viewport in the URL; workspace navigation, drawers and Back/Forward retain it. Reset restores the prior recent/full-history preset. Recent means the last 24 calendar months through the saved run cutoff plus the full forecast horizon, independent of the commercial selection's density. `/api/overview` supplies the saved calendar bounds in `timeline`.
+
+The chart and its accessible table retain intervening calendar months with unknown values. The Explorer observation-state strip follows the same window and marks absent saved rows as unknown. Custom ranges also constrain flagged-month charts. Invalid or disjoint windows remain explicit; the app does not silently move dates. The forecast marker stays at the actual forecast start, even when only later forecast months are selected. History-only views intersect the selected window with the saved history bounds.
+
+These are viewport controls. Headline totals, mix panels, seasonal profiles, detail registers, accuracy populations and exports retain their stated scopes; the Downloads drawer explains this distinction when a custom window is active. No forecast, model, scoring mask, saved run or official submission is changed. This does not unlock final evaluation or calibrate uncertainty.
+
 ### Filtered analytical downloads
 
 The shared Downloads drawer now offers six exports for the current selection: analytical forecast, development cleaned history, development predictions, development metrics, dated quality issues and expert anomaly findings. Each ZIP contains a CSV and `metadata.json` with the run, applied commercial/view filters, row count, columns, CSV SHA-256 and consumed source hashes. The preview shows the row count and scope before downloading. Every matching row is included regardless of the displayed page. Empty selections produce a header-only CSV plus metadata. Raw numeric precision, missing values, measured zeros and quoted/multiline evidence text are retained; monthly dates use `YYYY-MM`.

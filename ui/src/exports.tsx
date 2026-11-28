@@ -25,6 +25,7 @@ export function AnalyticalExports({ params }: { params: URLSearchParams }) {
   return <section aria-labelledby="analytical-export-title">
     <h3 id="analytical-export-title">Export current selection</h3>
     <p>Download a CSV with scope, row count and integrity metadata in one ZIP. Exports include every matching row across all pages.</p>
+    {(params.has('start_month') || params.has('end_month')) && <p className="note">The timeline viewport does not restrict downloads. Commercial and dataset filters below define this export.</p>}
     <p className="note">{selections.length ? selections.join(' · ') : 'All commercial assignments selected.'}</p>
     <label className="search">Analytical dataset<select aria-label="Analytical dataset" value={kind} onChange={event => changeQuery({ export_kind: event.target.value })}>
       {Object.entries(kinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
