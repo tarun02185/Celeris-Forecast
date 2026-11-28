@@ -39,6 +39,11 @@ def main():
     launch.add_argument("--output", type=Path, default=Path("outputs"))
     launch.add_argument("--run-id")
     launch.add_argument("--protocol", type=Path, default=Path("config/launch_protocol.json"))
+    uncertainty = sub.add_parser("uncertainty-audit", help="Audit earlier saved residuals and joint-path support without fitting intervals")
+    uncertainty.add_argument("--input", type=Path, required=True)
+    uncertainty.add_argument("--output", type=Path, default=Path("outputs"))
+    uncertainty.add_argument("--run-id")
+    uncertainty.add_argument("--protocol", type=Path, default=Path("config/uncertainty_protocol.json"))
     serve = sub.add_parser("serve", help="Start the read-only local API")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
@@ -76,6 +81,10 @@ def main():
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .launch import audit_launches
         print(json.dumps({"audit_path": str(audit_launches(args.input, args.output, args.run_id, args.protocol))}, indent=2))
+    elif args.command == "uncertainty-audit":
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        from .uncertainty import audit_uncertainty
+        print(json.dumps({"audit_path": str(audit_uncertainty(args.input, args.output, args.run_id, args.protocol))}, indent=2))
     else:
         import uvicorn
         from .api import create_app

@@ -180,7 +180,7 @@ def audit_launches(archive, output, run_id=None, protocol=Path("config/launch_pr
             "Regions of one successor are not independent launches; target SKU is excluded from its donor pool.",
             "Support counts use origin-available measured labels; missing months and estimated truth are excluded.",
             "Commercial filters select pair evidence through either member's origin-known assignment; donor support retains its declared full cohort."]}
-    audit_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + uuid4().hex[:8]
+    audit_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid4().hex[:8]
     root = Path(output).resolve() / "launch_support" / parent["run_id"]
     stage, final = root / (".staging_" + audit_id), root / audit_id
     stage.mkdir(parents=True, exist_ok=False)
@@ -200,11 +200,18 @@ def audit_launches(archive, output, run_id=None, protocol=Path("config/launch_pr
     return final
 
 
+def audit_order(path):
+    # Pad legacy second-precision timestamps so they compare chronologically
+    # with new microsecond IDs, rather than sorting by the random suffix.
+    stamp, _, suffix = path.name.partition("Z_")
+    return stamp.ljust(21, "0"), suffix
+
+
 def resolve_launch_audit(output, source, parent, audit_id=None):
     root = Path(output).resolve() / "launch_support" / parent["run_id"]
     if audit_id is not None and not re.fullmatch(r"[a-zA-Z0-9_-]+", audit_id):
         raise ValueError("Invalid launch audit ID")
-    choices = sorted(p for p in root.glob("*") if p.is_dir() and not p.name.startswith(".") and (p / "manifest.json").is_file())
+    choices = sorted((p for p in root.glob("*") if p.is_dir() and not p.name.startswith(".") and (p / "manifest.json").is_file()), key=audit_order)
     bundle = root / audit_id if audit_id else choices[-1] if choices else None
     if bundle is None or not (bundle / "manifest.json").is_file():
         raise FileNotFoundError("No launch support audit for this run. Run celeris launch-audit first.")

@@ -57,7 +57,7 @@ Available views include Overview's real demand/revenue timeline, evidence workli
 
 Seasonal profiles normalise each observed month by its own year's observed monthly mean and require at least six observed months in a year; fewer than two qualifying years is reported as a limited or unsupported profile rather than a pattern. Flagged months count distinct ledger issues and highlight corrections and quarantines; months without an attributable issue month stay in the register only.
 
-Mix panels, seasonal-profile and flagged-month charts complete that part of step 09. Advanced detectors, dedicated lifecycle/stockout/driver views, ranked planner exceptions, arbitrary timeline date ranges, filtered exports, scenarios, procurement and calibrated intervals remain follow-up work. Their tabs show explicit unavailable states where appropriate. No controls train models, activate runs or evaluate the locked holdout.
+Mix panels, seasonal-profile and flagged-month charts complete that part of step 09. Advanced detectors and the lifecycle/stockout/driver/Planner views are implemented in the checkpoints below. Arbitrary timeline date ranges, filtered exports, scenarios, procurement and calibrated intervals remain follow-up work. Their tabs show explicit unavailable states where appropriate. No controls train models, activate runs or evaluate the locked holdout.
 
 With the built UI/API running against a complete development-backtest run, run browser checks in a second terminal:
 
@@ -288,3 +288,21 @@ Validation: **96 Python tests**, **19 Edge/Playwright checks**, and the TypeScri
 `config/uncertainty_protocol.json` predeclares a support audit before calibration. Only strictly earlier saved development forecasts can provide residuals at an outer origin. Labels must be rebuilt from loads available at that origin; finalized backtest actuals, later revisions and scoring masks cannot become calibration labels. Measured zero is valid; missing, estimated and inactive targets are excluded. Counts distinguish rows, series and prior origins rather than treating pooled rows as independent trials.
 
 A series path requires all 19 eligible horizons at one prior origin. A joint path requires that same origin to cover every SKU-region in the current saved forecast population, without filling gaps or dropping unsupported series. No complete prior joint path means the saved backtests cannot supply this path construction. Passing this necessary support check would still require a separately predeclared calibration method and temporal validation; it does not establish coverage or authorize P90 procurement. This audit produces no quantiles, model changes, locked evaluation or activation.
+
+The protocol was committed and pushed as `e60625c` before implementation and evaluation. Run the audit with:
+
+```powershell
+& ./.venv/Scripts/python.exe -m celeris.cli uncertainty-audit --input 'student_data (6)ee1afb6.zip' --run-id 20261128T063047Z_378d95e8
+```
+
+Replace the example ID with your own saved development run. The command verifies the archive and source artifacts, reproduces each origin's source prefix, historical features and commercial forecast population, and validates complete matched 19-horizon model keys. It reads only saved forecast columns, excluding finalized actuals and scoring masks. Residual labels come from the reconstructed cutoff snapshot. Missing, ineligible, estimated, inactive and not-yet-mature targets retain explicit exclusion reasons; excluded values and residuals remain null.
+
+Every invocation writes a new immutable bundle under `outputs/uncertainty_support/<run_id>/<audit_id>/` containing residual inputs, model/horizon support, series-path support, joint-path support, snapshot provenance, the protocol, summary and hash manifest. Model and prior-origin identities are retained. Marginal residual availability cannot establish a full path, and the joint population cannot be shrunk to manufacture support.
+
+Full-data audit `20261128T140857Z_18eb4916` on the M1F comparison run includes B1, B2, M1 and M1F. December 2022 has no earlier saved forecast origin. At August 2023, each model has **15,982 eligible residuals across horizons 1–7**, all from the December 2022 forecast. Horizons 8–19 have no eligible cutoff-vintage labels. Neither cutoff has a complete 19-month series path or joint path. This rejects the declared construction from the existing saved backtests; it does not reject all uncertainty methods or turn marginal residual quantiles into calibrated intervals.
+
+The seven artifacts contain 214,548 residual-input rows (63,928 eligible across four models), 152 horizon summaries, 11,292 series-path rows, four joint-path summaries and two snapshot records. All 148 protected run/pointer files remain byte-identical; both original M1/M1F submissions still validate with 58,219 rows. Evidence: `outputs/uncertainty-verification.json`. A separate future protocol must generate earlier out-of-time calibration forecasts and specify temporal validation, dependence handling and coverage criteria before fitting ranges or P90 paths. DishTS remains permanently excluded.
+
+The audit tests exercise cutoff-vintage revisions, measured zeros, missing/estimated/inactive labels, forbidden final-truth reuse, whole-path support, population completeness, future/locked isolation, source reproduction, integrity failures and immutable outputs. The full-suite run also exposed and fixed launch-audit ordering within the same second: new IDs include microseconds, and latest-audit selection orders both new and legacy IDs chronologically. Existing bundles and explicit pins remain intact.
+
+Validation: **109 Python tests pass** with only existing dependency deprecations. This backend step changes no UI, dependencies or lockfiles; the previous UI checkpoint remains 19 passing browser checks and a successful production build.

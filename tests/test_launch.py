@@ -9,11 +9,19 @@ from fastapi.testclient import TestClient
 
 from celeris.api import create_app
 from celeris.backtest import evaluate_baselines, prediction_keys
-from celeris.launch import audit_launches, load_launch_protocol, pair_support, resolve_launch_audit
+from celeris.launch import audit_launches, audit_order, load_launch_protocol, pair_support, resolve_launch_audit
 from celeris.storage import RunWriter, file_hash, resolve_run, validate_artifacts
 from test_repairs_prices_backtest import temporal_frames
 
 PROTOCOL = Path(__file__).resolve().parents[1] / "config" / "launch_protocol.json"
+
+
+def test_launch_audit_order_uses_time_before_random_suffix():
+    legacy = Path('20261128T140849Z_ffffffff')
+    earlier = Path('20261128T140849000001Z_ffffffff')
+    later = Path('20261128T140849000002Z_00000000')
+    next_second = Path('20261128T140850Z_00000000')
+    assert sorted([later, next_second, legacy, earlier], key=audit_order) == [legacy, earlier, later, next_second]
 
 
 def support_fixture():
