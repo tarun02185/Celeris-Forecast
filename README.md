@@ -224,6 +224,8 @@ The Anomalies tab now exposes the expert register, detector/classification filte
 
 ### Fixed M2 intermittent comparison
 
+The next launch-ramp support audit is predeclared in `config/launch_protocol.json`. It requires at least six measured predecessor months from a snapshot taken before successor launch and at least nine measured successor months in a fully matured first year, including coverage in each fixed age band. A transferable curve requires three distinct donor successor SKUs in the same family/application/size cohort, excluding the target SKU; multiple regions do not count as independent launches. The audit counts first-year targets only on the saved development populations. It does not fit a curve, estimate cannibalization, change forecasts or unlock evaluation labels. Passing support would require a separately declared candidate before fitting.
+
 ```powershell
 & ./.venv/Scripts/python.exe -m celeris.cli intermittent-benchmark --input 'student_data (6)ee1afb6.zip' --run-id 20261128T063047Z_378d95e8
 ```

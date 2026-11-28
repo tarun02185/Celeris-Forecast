@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "purpose": "predecessor launch-ramp feasibility; no fitting or promotion",
+  "development_origins": ["2022-12", "2023-08"],
+  "predecessor_window_months": 12,
+  "minimum_predecessor_observations": 6,
+  "successor_window_months": 12,
+  "minimum_successor_observations": 9,
+  "age_bands": [[0, 2, 2], [3, 5, 2], [6, 11, 4]],
+  "minimum_distinct_donor_skus": 3,
+  "cohort": ["family", "application", "size_class"],
+  "predecessor_basis": "measured active history rebuilt at the month before successor launch; positive mean required",
+  "successor_basis": "measured active labels available at each outer origin; full 12-month calendar window must have matured",
+  "donor_policy": "at least three distinct successor SKUs in the same cohort, excluding the target SKU; regions are not independent launches",
+  "evaluation_population": "unchanged saved development keys and masks; count first-year successor targets without reading their actual values",
+  "decision": "report support per cohort and target; insufficient support keeps baseline fallback; passing only permits a separately declared candidate",
+  "availability": "static supplied master has no publication vintage; planned launches do not establish historical commercial relationships",
+  "cannibalization": "not estimated; no copying predecessor volume onto an unchanged predecessor; any later allocation must conserve pair totals",
+  "locked_evaluation": "no April 2025 through October 2026 labels; no final refit or activation"
+}
