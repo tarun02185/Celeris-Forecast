@@ -307,6 +307,12 @@ The audit tests exercise cutoff-vintage revisions, measured zeros, missing/estim
 
 Validation: **109 Python tests pass** with only existing dependency deprecations. This backend step changes no UI, dependencies or lockfiles; the previous UI checkpoint remains 19 passing browser checks and a successful production build.
 
+### Earlier B1 residual-bank protocol
+
+`config/residual_bank_protocol.json` predeclares 12 quarterly forecast origins from March 2020 through December 2022. The unchanged B1 estimator will generate all 19 horizons from each origin's independently rebuilt raw-load snapshot and then attach only measured labels available at each frozen December-2022/August-2023 calibration cutoff. Earlier missing origins remain explicitly unavailable; later assignments or observations cannot backfill them. Both saved outer B1 forecasts must reproduce exactly before a bank can be published.
+
+This is model-specific uncertainty-data preparation, separate from the permanently held DishTS branch. Origin features, provenance, missingness and whole-path support will be retained in a new immutable bundle. No intervals, normalized targets, uncertainty fit, coverage claim, model promotion or final evaluation are authorized by support counts. A later calibration candidate still requires a frozen split, dependence/pooling method and validation gates before evaluation.
+
 ### Filtered analytical downloads
 
 The shared Downloads drawer now offers six exports for the current selection: analytical forecast, development cleaned history, development predictions, development metrics, dated quality issues and expert anomaly findings. Each ZIP contains a CSV and `metadata.json` with the run, applied commercial/view filters, row count, columns, CSV SHA-256 and consumed source hashes. The preview shows the row count and scope before downloading. Every matching row is included regardless of the displayed page. Empty selections produce a header-only CSV plus metadata. Raw numeric precision, missing values, measured zeros and quoted/multiline evidence text are retained; monthly dates use `YYYY-MM`.

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "purpose": "generate earlier B1 out-of-time forecasts and cutoff-vintage residual inputs; no calibration fit",
+  "model_id": "B1",
+  "forecast_origins": ["2020-03", "2020-06", "2020-09", "2020-12", "2021-03", "2021-06", "2021-09", "2021-12", "2022-03", "2022-06", "2022-09", "2022-12"],
+  "calibration_cutoffs": ["2022-12", "2023-08"],
+  "horizons": 19,
+  "forecast_policy": "unchanged B1 seasonal estimator and fallbacks, continuous units, original nonnegative and inclusive lifecycle guards; rebuild raw-load snapshots independently at every issue origin",
+  "scope_policy": "commercial assignments known at the issue origin; never backfill new series or later customers into earlier forecasts",
+  "missing_origin_policy": "record no_available_observations or no_known_assignments; do not move, replace or add origins",
+  "label_policy": "rebuild labels at each calibration cutoff under the existing load-asof and inventory-next-month policy; only strictly earlier forecasts enter that cutoff's pool",
+  "measured_basis": ["known_requested", "shipment_proxy"],
+  "residual_policy": "available measured target minus B1 prediction; exclude inactive forecasts, missing, ineligible, estimated, nonfinite, negative and not-yet-mature labels; observed zeros remain valid",
+  "origin_features": "save the existing calendar-based origin_feature table unchanged for future training-only support/scale decisions; do not normalize or fit models here",
+  "source_reproduction": "rebuild both saved outer snapshots and reproduce source prefixes, origin features, commercial keys, B1 predictions and fallback reasons exactly",
+  "support_policy": "report distinct prior origins separately from rows and series; complete series paths need 19 eligible horizons from one origin; joint paths need the complete current population at that same origin",
+  "validation_policy": "availability and reproducibility only; no uncertainty parameter selection, coverage test or acceptance based on outer outcomes in this step; a later frozen candidate must declare fit/validation splits, pooling/dependence and coverage gates before evaluation",
+  "limitations": "overlapping quarterly windows and shared shocks are dependent; counts are not effective sample size or calibration evidence; B1 residuals cannot calibrate M1/M1F/M2 without model-specific forecasts",
+  "immutability": "separate versioned residual-bank bundle; no original scoring masks, comparisons, submissions or active pointer are changed",
+  "locked_evaluation": "no April 2025 through October 2026 labels or final refit",
+  "scope_exclusion": "independent B1 uncertainty-data preparation; DishTS and all its normalization variants remain permanently on hold"
+}
