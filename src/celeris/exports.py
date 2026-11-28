@@ -11,8 +11,10 @@ from .contracts import KEY
 from .stockouts import filter_stockouts
 from .storage import file_hash, validate_artifacts
 
-EXPORT_KINDS = {"cleaned_history", "forecast", "backtest_predictions", "metrics", "quality_issues", "expert_anomalies", "reconciliation"}
+EXPORT_KINDS = {"cleaned_history", "forecast", "backtest_predictions", "metrics", "quality_issues", "expert_anomalies", "reconciliation", "interval_predictions", "interval_metrics"}
 SCOPE_NOTES = {
+    'interval_predictions': 'Saved B1 development interval candidate with original points, labels and scoring masks; commercial assignments are frozen at the issue origin. Unsupported bounds remain null. No active future intervals, aggregate quantiles or model promotion.',
+    'interval_metrics': 'Coverage and width recomputed per origin on selected original B1 development scoring populations. Missing intervals count as uncovered in coverage; coverage_on_available is separate. Frozen full-cohort gates remain unchanged. No active future intervals or aggregate quantiles.',
     'reconciliation': 'Monthly bottom-up totals for the selected level and commercial scope. Each original test row contributes once per level. Continuous points and sums of rounded leaf units are separate; missing revenue remains unknown. Levels are alternative views, not additive to one another. No aggregate quantiles are available.',
     "cleaned_history": "Canonical history through March 2025; same-month commercial assignments. Missing values remain blank and observed zeros remain zero.",
     "forecast": "Saved analytical forecast with matching test assignments, in original test-row order. Continuous points and rounded export units are separate columns; this is not the official submission.",
@@ -84,7 +86,7 @@ def analytical_frame(kind, source, manifest, filters, model_id=None, origin=None
     return rows, consumed
 
 
-def export_package(kind, rows, source, manifest, filters, view_filters, consumed, detection=None):
+def export_package(kind, rows, source, manifest, filters, view_filters, consumed, detection=None, interval=None):
     csv = rows.copy()
     for column in csv:
         if pd.api.types.is_datetime64_any_dtype(csv[column]):
@@ -104,6 +106,12 @@ def export_package(kind, rows, source, manifest, filters, view_filters, consumed
     if detection:
         metadata["detection_manifest_sha256"] = detection["manifest_sha256"]
         metadata["detection_artifact_hashes"] = detection["artifact_hashes"]
+    if interval:
+        metadata['interval_comparison_id'] = interval['interval_comparison_id']
+        metadata['interval_manifest_sha256'] = interval['manifest_sha256']
+        metadata['interval_artifact_hashes'] = interval['artifact_hashes']
+        metadata['interval_policy'] = interval['policy']
+        metadata['global_interval_decision'] = interval['global_decision']
     content = BytesIO()
     with ZipFile(content, "w", compression=ZIP_DEFLATED, compresslevel=1) as archive:
         for name, value in [(kind + ".csv", data), ("metadata.json", json.dumps(metadata, indent=2, sort_keys=True, allow_nan=False).encode("utf-8") + b"\n")]:

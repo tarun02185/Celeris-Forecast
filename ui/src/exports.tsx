@@ -4,6 +4,7 @@ import { apiUrl, changeQuery, filters, number, useApi } from './state';
 import { reconciliationLevel, reconciliationLevels } from './reconciliation';
 
 const kinds: Record<string, string> = {
+  interval_predictions: 'B1 development intervals', interval_metrics: 'B1 interval validation metrics',
   reconciliation: 'Reconciled point totals',
   forecast: 'Analytical forecast', cleaned_history: 'Development cleaned history',
   backtest_predictions: 'Development predictions', metrics: 'Development metrics',
@@ -14,11 +15,13 @@ export function AnalyticalExports({ params }: { params: URLSearchParams }) {
   const selected = params.get('export_kind') || (params.get('tab') === 'accuracy' ? 'metrics' : params.get('tab') === 'anomalies' ? 'expert_anomalies' : 'forecast');
   const kind = Object.hasOwn(kinds, selected) ? selected : 'forecast';
   const backtest = ['metrics', 'backtest_predictions'].includes(kind);
+  const intervals = ['interval_predictions', 'interval_metrics'].includes(kind);
   const extra = {
+    interval_comparison_id: intervals ? params.get('interval_comparison_id') || '' : '',
     level: kind === 'reconciliation' ? reconciliationLevel(params) : '',
-    model_id: backtest ? params.get('model') || '' : '',
-    origin: backtest ? params.get('origin') || (params.get('tab') === 'accuracy' ? '2023-08' : '') : '',
-    group_by: kind === 'metrics' ? params.get('group_by') || 'overall' : '',
+    model_id: intervals ? 'B1' : backtest ? params.get('model') || '' : '',
+    origin: backtest || intervals ? params.get('origin') || (params.get('tab') === 'accuracy' ? '2023-08' : '') : '',
+    group_by: kind === 'metrics' || kind === 'interval_metrics' ? params.get('group_by') || 'overall' : '',
     detector: kind === 'expert_anomalies' ? params.get('detector') || '' : '',
     classification: kind === 'expert_anomalies' ? params.get('classification') || '' : '',
     detection_id: kind === 'expert_anomalies' ? params.get('detection_id') || '' : '',
@@ -43,9 +46,11 @@ export function AnalyticalExports({ params }: { params: URLSearchParams }) {
       {preview.data.row_count === 0 && <p>No rows match this selection. The download includes CSV headers and the selection metadata.</p>}
       <a className="button primary" href={apiUrl('export/' + kind, params, true, {
         ...extra, scope: 'current_filters', run_id: preview.data.run_id, detection_id: preview.data.detection_id || '',
+        interval_comparison_id: preview.data.interval_comparison_id || '',
       })}><Download size={16}/>Download selected CSV + metadata</a>
       <details><summary>Selection integrity</summary><dl><dt>Saved run</dt><dd className="mono hash">{preview.data.run_id}</dd>
         {preview.data.detection_id && <><dt>Detector bundle</dt><dd className="mono hash">{preview.data.detection_id}</dd></>}
+        {preview.data.interval_comparison_id && <><dt>Interval comparison</dt><dd className="mono hash">{preview.data.interval_comparison_id}</dd></>}
         <dt>CSV SHA-256</dt><dd className="mono hash">{preview.data.csv_sha256}</dd></dl></details>
     </div>}</Status>
   </section>;

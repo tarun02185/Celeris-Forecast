@@ -9,6 +9,7 @@ import { StockoutEvidence } from './stockouts';
 import { apiUrl, changeQuery, month, money, number, percent, useApi, workspace, type Row } from './state';
 import { rangeError, timelineWindow } from './timeline';
 import { Reconciliation } from './reconciliation';
+import { IntervalEvidence } from './intervals';
 
 export type OpenEvidence = (id: string, element: HTMLElement) => void;
 const pageNumber = (params: URLSearchParams) => Math.max(0, Math.floor(Number(params.get('page')) || 0));
@@ -174,7 +175,7 @@ export function Accuracy({ params, manifest }: { params: URLSearchParams; manife
   const models = ['B1', 'B2', ...(manifest.artifacts.some((a: Row) => a.artifact_kind === 'm1_fit') ? ['M1'] : []), ...(manifest.artifacts.some((a: Row) => a.artifact_kind === 'm1f_fit') ? ['M1F'] : [])];
   const model = models.includes(params.get('model') || '') ? params.get('model')! : '';
   const result = useApi(apiUrl('accuracy', params, true, { origin, group_by: group, model_id: model }));
-  return <Panel title="Development accuracy" note="Matched eligible labels · Overlapping development windows are not independent trials">
+  return <><Panel title="Development accuracy" note="Matched eligible labels · Overlapping development windows are not independent trials">
     <div className="controls"><label>Origin<select value={origin} onChange={e => changeQuery({ origin: e.target.value })}><option value="2022-12">Dec 2022</option><option value="2023-08">Aug 2023</option></select></label>
       <label>Model<select value={model} onChange={e => changeQuery({ model: e.target.value || null })}><option value="">Compare all available</option>{models.map(m => <option key={m}>{m}</option>)}</select></label>
       <label>Group by<select value={group} onChange={e => changeQuery({ group_by: e.target.value })}>{['overall', 'horizon', 'family', 'region', 'actual_basis'].map(g => <option key={g} value={g}>{g.replace('_', ' ')}</option>)}</select></label></div>
@@ -184,7 +185,7 @@ export function Accuracy({ params, manifest }: { params: URLSearchParams; manife
       { key: 'wape', label: 'WAPE', numeric: true, render: r => percent(r.wape) }, { key: 'bias', label: 'Bias', numeric: true, render: r => percent(r.bias) }, { key: 'mae', label: 'MAE · units', numeric: true, render: r => number(r.mae) },
       { key: 'n', label: 'Scored labels', numeric: true, render: r => number(r.n) }, { key: 'scoring_coverage', label: 'Coverage', numeric: true, render: r => percent(r.scoring_coverage) }, { key: 'series_n', label: 'Series', numeric: true, render: r => number(r.series_n) },
     ]}/> : result.data && <Empty text="No evaluable observations match this selection."/>}</Status>
-  </Panel>;
+  </Panel><IntervalEvidence params={params}/></>;
 }
 
 export function Evidence({ params, tab, openEvidence }: { params: URLSearchParams; tab: string; openEvidence: OpenEvidence }) {

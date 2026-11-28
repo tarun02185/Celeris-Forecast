@@ -250,3 +250,53 @@ def benchmark_intervals(output, bank_id, run_id=None, protocol=Path('config/inte
     validate_artifacts(stage, manifest)
     stage.rename(final)
     return final
+
+
+def resolve_interval_comparison(output, source, parent, comparison_id=None):
+    from .launch import audit_order
+
+    root = Path(output).resolve() / 'interval_comparisons' / parent['run_id']
+    if comparison_id is not None and not re.fullmatch(r'[a-zA-Z0-9_-]+', comparison_id):
+        raise ValueError('Invalid interval comparison ID')
+    choices = sorted((p for p in root.glob('*') if p.is_dir() and not p.name.startswith('.')
+                      and (p / 'manifest.json').is_file()), key=audit_order)
+    bundle = root / comparison_id if comparison_id else choices[-1] if choices else None
+    if bundle is None or not (bundle / 'manifest.json').is_file():
+        raise FileNotFoundError('No saved B1 interval comparison for this run.')
+    info = json.loads((bundle / 'manifest.json').read_text(encoding='utf-8'))
+    hashes = {a['artifact_kind']: a['sha256'] for a in parent['artifacts']}
+    required = {'interval_pool', 'interval_prediction', 'interval_metric', 'interval_gate', 'protocol', 'summary'}
+    artifacts = {a['artifact_kind']: a for a in info.get('artifacts', [])}
+    if (info.get('schema_version') != 1 or info.get('comparison_id') != bundle.name
+            or info.get('source_run_id') != parent['run_id'] or info.get('policy_sha256') != POLICY_HASH
+            or info.get('source_manifest_sha256') != file_hash(source / 'manifest.json')
+            or set(info.get('source_artifact_hashes', {})) != {'backtest_prediction', 'origin_feature', 'backtest_snapshot'}
+            or any(hashes.get(name) != digest for name, digest in info.get('source_artifact_hashes', {}).items())
+            or set(artifacts) != required or len(info['artifacts']) != len(required)
+            or any(a['relative_path'] != name + ('.json' if name in {'protocol', 'summary'} else '.parquet')
+                   for name, a in artifacts.items())):
+        raise ValueError('Interval comparison lineage, policy or artifact registration mismatch')
+    bank_id = info.get('bank_id', '')
+    if not re.fullmatch(r'[a-zA-Z0-9_-]+', bank_id):
+        raise ValueError('Interval comparison has invalid residual bank lineage')
+    bank = Path(output).resolve() / 'residual_banks' / parent['run_id'] / bank_id
+    if not (bank / 'manifest.json').is_file() or file_hash(bank / 'manifest.json') != info.get('bank_manifest_sha256'):
+        raise ValueError('Interval comparison residual bank manifest mismatch')
+    validate_artifacts(source, {'artifacts': [a for a in parent['artifacts'] if a['artifact_kind'] in info['source_artifact_hashes']]})
+    validate_artifacts(bundle, info)
+    load_interval_protocol(bundle / 'protocol.json')
+    return bundle, info
+
+
+def load_interval_evidence(output, source, parent, comparison_id=None):
+    bundle, info = resolve_interval_comparison(output, source, parent, comparison_id)
+    rows = pd.read_parquet(bundle / 'interval_prediction.parquet')
+    validate_predictions(rows)
+    if not rows.model_id.eq('B1').all() or not rows.candidate_id.eq('B1_ABS80').all():
+        raise ValueError('Interval comparison contains another model or candidate')
+    summary = json.loads((bundle / 'summary.json').read_text(encoding='utf-8'))
+    if (summary.get('candidate_id') != 'B1_ABS80' or summary.get('source_run_id') != parent['run_id']
+            or summary.get('activated') is not False or summary.get('joint_paths') is not False
+            or summary.get('locked_evaluation_run') is not False):
+        raise ValueError('Interval comparison summary scope mismatch')
+    return rows, summary, bundle, info

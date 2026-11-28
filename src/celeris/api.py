@@ -14,6 +14,7 @@ from .driver_analysis import macro_associations
 from .exceptions import POLICY as EXCEPTION_POLICY, base_exceptions, rank_exceptions, signal_items
 from .exports import EXPORT_KINDS, analytical_frame, export_package
 from .launch import resolve_launch_audit
+from .intervals import interval_metrics, load_interval_evidence
 from .reconciliation import LEVELS, POLICY as RECONCILIATION_POLICY, Level, reconcile_selection
 from .stockouts import filter_stockouts, load_stockouts, stockout_summary, stockout_timeline
 from .storage import file_hash, read_catalog, resolve_run, validate_artifacts
@@ -160,6 +161,46 @@ def create_app(output=Path("outputs"), ui_directory=None):
             rows = records(db.execute("SELECT * FROM backtest_prediction WHERE run_id=?" + clause +
                 " ORDER BY model_id,origin_month,target_month,sku_id,region LIMIT ? OFFSET ?", [manifest["run_id"], *params, limit, offset]))
         return {"run_id": manifest["run_id"], "total": total, "rows": rows}
+
+    def require_intervals(selected, comparison_id):
+        source, manifest = selected
+        try:
+            return load_interval_evidence(output, source, manifest, comparison_id)
+        except FileNotFoundError as error:
+            raise HTTPException(409, str(error))
+        except (ValueError, KeyError) as error:
+            raise HTTPException(422 if str(error).startswith('Invalid interval') else 409, str(error))
+
+    def scoped_intervals(rows, filters, origin):
+        rows = filter_stockouts(rows, filters)
+        if origin:
+            rows = rows.loc[rows.origin_month.eq(pd.Timestamp(origin))]
+        return rows.sort_values(['origin_month', 'target_month', 'sku_id', 'region']).reset_index(drop=True)
+
+    @app.get('/api/intervals')
+    def intervals(selected: Run, filters: Scope, interval_comparison_id: str | None = None,
+                  origin: Literal['2022-12', '2023-08'] | None = None,
+                  group_by: Literal['overall', 'horizon', 'family', 'region', 'actual_basis'] = 'overall',
+                  limit: int = Query(20, ge=1, le=500), offset: int = Query(0, ge=0)):
+        try:
+            rows, summary, _, info = require_intervals(selected, interval_comparison_id)
+        except HTTPException as error:
+            if interval_comparison_id is None and error.status_code == 409 and str(error.detail).startswith('No saved B1 interval'):
+                return {'run_id': selected[1]['run_id'], 'available': False, 'cacheable': False,
+                        'interval_comparison_id': None, 'reason': str(error.detail)}
+            raise
+        rows = scoped_intervals(rows, filters, origin)
+        metrics = interval_metrics(rows, summary['policy']) if len(rows) else pd.DataFrame()
+        if len(metrics):
+            metrics = metrics.loc[metrics.dimension.eq(group_by) & metrics.origin.ne('pooled')]
+        return {'run_id': selected[1]['run_id'], 'available': True, 'interval_comparison_id': info['comparison_id'],
+            'candidate_id': summary['candidate_id'], 'global_decision': summary['decision'],
+            'global_gate_count': summary['gates'], 'global_failed_gates': summary['failed_gates'],
+            'global_metrics': summary['overall_metrics'], 'policy': summary['policy'],
+            'metrics': json.loads(metrics.to_json(orient='records', date_format='iso')),
+            'rows': json.loads(rows.iloc[offset:offset + limit].to_json(orient='records', date_format='iso')),
+            'total': len(rows), 'scope': filters.model_dump(), 'origin': origin, 'group_by': group_by,
+            'scope_note': 'B1 development evidence only. Filters recompute coverage on original scored labels; the frozen full-cohort gate decision is unchanged. These intervals are not active future forecasts or aggregate quantiles.'}
 
     @app.get("/api/prices")
     def prices(selected: Run, filters: Scope, limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)):
@@ -601,13 +642,29 @@ def create_app(output=Path("outputs"), ui_directory=None):
         _, manifest = selected
         return {"run_id": manifest["run_id"], "scope": "full_run", "artifacts": manifest["artifacts"]}
 
-    def prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level):
+    def prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level, interval_comparison_id):
         if kind not in EXPORT_KINDS:
             raise HTTPException(404, "Unknown analytical export")
         source, manifest = selected
-        detection, view = None, {}
+        detection, interval, view = None, None, {}
         try:
-            if kind == 'reconciliation':
+            if kind in {'interval_predictions', 'interval_metrics'}:
+                rows, summary, bundle, info = require_intervals(selected, interval_comparison_id)
+                rows = scoped_intervals(rows, filters, origin)
+                if kind == 'interval_metrics':
+                    metrics = interval_metrics(rows, summary['policy'])
+                    rows = metrics.loc[metrics.dimension.eq(group_by) & metrics.origin.ne('pooled')]
+                    view['group_by'] = group_by
+                if origin:
+                    view['origin'] = origin
+                view['model_id'] = 'B1'
+                rows = rows.copy()
+                rows.insert(0, 'run_id', manifest['run_id'])
+                consumed = info['source_artifact_hashes']
+                interval = {'interval_comparison_id': info['comparison_id'], 'manifest_sha256': file_hash(bundle / 'manifest.json'),
+                    'artifact_hashes': {a['relative_path']: a['sha256'] for a in info['artifacts']},
+                    'global_decision': summary['decision'], 'policy': summary['policy']}
+            elif kind == 'reconciliation':
                 _, aggregates, _, _, consumed = reconcile_selection(source, manifest, filters)
                 rows = aggregates.loc[aggregates.level.eq(level)].copy()
                 rows.insert(0, 'run_id', manifest['run_id'])
@@ -633,7 +690,7 @@ def create_app(output=Path("outputs"), ui_directory=None):
                     view = {k: v for k, v in {"model_id": model_id, "origin": origin}.items() if v}
                 if kind == "metrics":
                     view["group_by"] = group_by
-            return export_package(kind, rows, source, manifest, filters, view, consumed, detection)
+            return export_package(kind, rows, source, manifest, filters, view, consumed, detection, interval)
         except ValueError as error:
             raise HTTPException(409, str(error))
 
@@ -641,8 +698,9 @@ def create_app(output=Path("outputs"), ui_directory=None):
     def export_preview(kind: str, selected: Run, filters: Scope, model_id: str | None = None,
                        origin: Literal["2022-12", "2023-08"] | None = None, detector: str | None = None,
                        classification: Literal["error", "real_event", "uncertain"] | None = None, detection_id: str | None = None,
-                       group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall", level: Level = 'family'):
-        metadata, _ = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level)
+                       group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall", level: Level = 'family',
+                       interval_comparison_id: str | None = None):
+        metadata, _ = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level, interval_comparison_id)
         return metadata
 
     @app.get("/api/export/{kind}")
@@ -650,10 +708,11 @@ def create_app(output=Path("outputs"), ui_directory=None):
                model_id: str | None = None, origin: Literal["2022-12", "2023-08"] | None = None,
                detector: str | None = None, classification: Literal["error", "real_event", "uncertain"] | None = None,
                detection_id: str | None = None,
-               group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall", level: Level = 'family'):
+               group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall", level: Level = 'family',
+               interval_comparison_id: str | None = None):
         path, manifest = selected
         if scope == "current_filters" and kind != "submission":
-            metadata, content = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level)
+            metadata, content = prepare_export(kind, selected, filters, model_id, origin, detector, classification, detection_id, group_by, level, interval_comparison_id)
             return Response(content, media_type="application/zip", headers={
                 "Content-Disposition": f'attachment; filename="{kind}_{manifest["run_id"]}_selection.zip"',
                 "X-Celeris-Run": manifest["run_id"], "X-Export-Scope": "current_filters",
