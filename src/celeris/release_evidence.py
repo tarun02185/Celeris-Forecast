@@ -16,8 +16,10 @@ BUNDLE_IDS = {
     'interval_comparisons': 'comparison_id', 'joint_path_comparisons': 'comparison_id',
     'launch_support': 'audit_id', 'reconciliations': 'reconciliation_id',
     'residual_banks': 'bank_id', 'uncertainty_support': 'audit_id',
+    'scenarios': 'scenario_id', 'procurement_reviews': 'review_id',
 }
 BANK_DEPENDENTS = {'interval_comparisons', 'joint_path_comparisons'}
+PLANNING_KINDS = {'scenarios', 'procurement_reviews'}
 
 
 def bundle_key(value):
@@ -29,6 +31,8 @@ def bundle_key(value):
 
 
 def bundle_prefix(kind, bundle_id, run_id):
+    if kind in PLANNING_KINDS:
+        return f'outputs/{kind}/{bundle_id}'
     return f'outputs/{kind}/{run_id}/{bundle_id}'
 
 
@@ -59,7 +63,7 @@ def collect_evidence(output, parent, requests):
         if key in descriptors:
             continue
         prefix = bundle_prefix(kind, bundle_id, parent['run_id'])
-        directory = output / kind / parent['run_id'] / bundle_id
+        directory = output / Path(prefix).relative_to('outputs')
         if directory.resolve() != directory or any(p.is_symlink() for p in [directory, directory.parent, directory.parent.parent]):
             raise ValueError('Evidence directories must not use symlinks')
         info = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
@@ -92,7 +96,8 @@ def verify_evidence(descriptors, parent, source_hash, entries, read):
             raise ValueError('Evidence manifest integrity mismatch')
         info = json.loads(read(manifest_name))
         consumed = info.get('source_artifact_hashes')
-        if (info.get(BUNDLE_IDS[kind]) != bundle_id or info.get('source_run_id') != parent['run_id']
+        source_key = 'base_run_id' if kind in PLANNING_KINDS else 'source_run_id'
+        if (info.get(BUNDLE_IDS[kind]) != bundle_id or info.get(source_key) != parent['run_id']
                 or info.get('source_manifest_sha256') != source_hash
                 or not isinstance(consumed, dict) or not consumed
                 or any(hashes.get(name) != digest for name, digest in consumed.items())
@@ -104,6 +109,18 @@ def verify_evidence(descriptors, parent, source_hash, entries, read):
             if (item.get('sha256') != artifact['sha256']
                     or ('byte_size' in artifact and item.get('byte_size') != artifact['byte_size'])):
                 raise ValueError('Evidence artifact registration mismatch')
+        if kind == 'procurement_reviews':
+            from .scenarios import canonical
+            from hashlib import sha256
+            report = json.loads(read(f'{prefix}/review.json'))
+            if (len(info['artifacts']) != 1 or info['artifacts'][0]['relative_path'] != 'review.json'
+                    or report.get('review_id') != bundle_id or report.get('run_id') != parent['run_id']
+                    or report.get('request', {}).get('base_run_id') != parent['run_id']
+                    or report.get('source_manifest_sha256') != source_hash
+                    or report.get('source_artifact_hashes') != consumed
+                    or sha256(canonical(report.get('policy')).encode()).hexdigest() != info.get('policy_sha256')
+                    or report.get('planning_available') is not False or report.get('status') != 'blocked'):
+                raise ValueError('Procurement review content or readiness mismatch')
         if kind in BANK_DEPENDENTS:
             dependency = f"residual_banks/{info.get('bank_id', '')}"
             bundle_key(dependency)

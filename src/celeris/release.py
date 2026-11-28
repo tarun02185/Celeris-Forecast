@@ -20,6 +20,7 @@ from .storage import file_hash, resolve_run
 
 FORMAT = "celeris-provisional-run-package-v1"
 EVIDENCE_FORMAT = "celeris-provisional-run-package-v2"
+PLANNING_FORMAT = "celeris-provisional-run-package-v3"
 CONTRACT_FILES = {"test_key.parquet", "forecast.parquet", "dim_sku.parquet", "submission.csv"}
 REQUIRED_SOURCE = {"README.md", "pyproject.toml", "uv.lock", "src/celeris/cli.py",
                    "ui/package.json", "ui/package-lock.json"}
@@ -38,6 +39,10 @@ EVIDENCE_LIMITATIONS = [item for item in LIMITATIONS if not item.startswith('Sep
     'Only explicitly selected evidence and its declared dependencies are included; inputs, local docs and environments are excluded.',
     'Evidence packaging verifies byte integrity and source/dependency lineage, not statistical validity or current serving-policy compatibility.',
     'Planning SQLite jobs and browser-local drafts are excluded.',
+]
+PLANNING_LIMITATIONS = EVIDENCE_LIMITATIONS[:-1] + [
+    'Only selected completed scenario jobs and their terminal retry ancestors are included as a structured snapshot; restoration rebuilds a new SQLite database.',
+    'Unselected jobs, live queues, worker locks and browser-local drafts are excluded. Procurement reviews retain their blocked status.',
 ]
 GUIDE = """Celeris provisional saved-run package
 
@@ -139,13 +144,19 @@ def package_run(output, destination, source, run_id=None, evidence=()):
     artifacts = _artifact_files(manifest)
     result = validate_run(output, manifest["run_id"])
     commit, files = _source_snapshot(source)
-    from .release_evidence import collect_evidence
+    from .release_evidence import collect_evidence, PLANNING_KINDS, BUNDLE_IDS
     bundles, evidence_files = collect_evidence(output, manifest, evidence)
+    planning = any(b['kind'] in PLANNING_KINDS for b in bundles)
+    scenario_ids = [b['id'] for b in bundles if b['kind'] == 'scenarios']
+    from .release_planning import SNAPSHOT_NAME, snapshot_jobs
+    snapshot = snapshot_jobs(output, scenario_ids) if scenario_ids else None
     destination = Path(destination).resolve()
     if destination.exists():
         raise FileExistsError(destination)
     if destination.is_relative_to(Path(output).resolve() / "runs"):
         raise ValueError("Packages cannot be written inside immutable runs")
+    if any(destination.is_relative_to(Path(output).resolve() / kind) for kind in BUNDLE_IDS):
+        raise ValueError('Packages cannot be written inside immutable evidence collections')
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(f".{destination.name}.{uuid4().hex}.tmp")
     run_prefix = f"outputs/runs/{manifest['run_id']}"
@@ -165,6 +176,11 @@ def package_run(output, destination, source, run_id=None, evidence=()):
                 'Selected evidence and required dependencies are listed in package_manifest.json.\n'
                 'Unselected evidence and planning jobs are unavailable. Evidence retains its original\n'
                 'decisions and limitations; inclusion does not authorize model or planning activation.')
+            if planning:
+                guide = guide.replace('Unselected evidence and planning jobs are unavailable.',
+                    'Unselected evidence and planning jobs are unavailable. Selected completed scenarios\n'
+                    'restore from planning_snapshot.json into a new planning.sqlite, with terminal retry\n'
+                    'history preserved. No queued/running jobs or browser drafts are included.')
             add("RESTORE.txt", guide.encode("utf-8"))
             add("outputs/active_run.json", _json_bytes({"run_id": manifest["run_id"], "manifest_sha256": manifest_hash}))
             for name in ["manifest.json"] + [item["relative_path"] for item in artifacts]:
@@ -177,11 +193,15 @@ def package_run(output, destination, source, run_id=None, evidence=()):
             for member, file in sorted(evidence_files.items()):
                 archive.write(file, member)
                 entries[member] = {"sha256": file_hash(file), "byte_size": file.stat().st_size}
-            package = {"format": EVIDENCE_FORMAT if bundles else FORMAT, "created_at": datetime.now(timezone.utc).isoformat(),
+            if snapshot is not None:
+                add(SNAPSHOT_NAME, _json_bytes(snapshot))
+            package = {"format": PLANNING_FORMAT if planning else EVIDENCE_FORMAT if bundles else FORMAT,
+                       "created_at": datetime.now(timezone.utc).isoformat(),
                        "status": "provisional", "final_release": False, "source_commit": commit,
                        "source_files": sorted(files), "run_id": manifest["run_id"],
                        "run_manifest_sha256": manifest_hash, "input_archive_sha256": manifest["archive_sha256"],
-                       "submission_rows": result["submission_rows"], "limitations": EVIDENCE_LIMITATIONS if bundles else LIMITATIONS,
+                       "submission_rows": result["submission_rows"],
+                       "limitations": PLANNING_LIMITATIONS if planning else EVIDENCE_LIMITATIONS if bundles else LIMITATIONS,
                        "files": dict(sorted(entries.items()))}
             if bundles:
                 package['evidence_bundles'] = bundles
@@ -211,10 +231,11 @@ def _verify_open(archive):
     if "package_manifest.json" not in names:
         raise ValueError("Missing package manifest")
     package = json.loads(archive.read("package_manifest.json"))
-    extended = package.get('format') == EVIDENCE_FORMAT
-    if (package.get("format") not in {FORMAT, EVIDENCE_FORMAT} or package.get("status") != "provisional"
+    planning = package.get('format') == PLANNING_FORMAT
+    extended = package.get('format') in {EVIDENCE_FORMAT, PLANNING_FORMAT}
+    if (package.get("format") not in {FORMAT, EVIDENCE_FORMAT, PLANNING_FORMAT} or package.get("status") != "provisional"
             or package.get("final_release") is not False
-            or package.get("limitations") != (EVIDENCE_LIMITATIONS if extended else LIMITATIONS)):
+            or package.get("limitations") != (PLANNING_LIMITATIONS if planning else EVIDENCE_LIMITATIONS if extended else LIMITATIONS)):
         raise ValueError("Unsupported package policy or final-release claim")
     if extended:
         if not isinstance(package.get('evidence_bundles'), list) or not package['evidence_bundles']:
@@ -251,9 +272,16 @@ def _verify_open(archive):
     expected_names = set(source_files) | {"RESTORE.txt", "outputs/active_run.json", run_name}
     expected_names.update(f"{prefix}/{item['relative_path']}" for item in artifacts)
     if extended:
-        from .release_evidence import verify_evidence
+        from .release_evidence import verify_evidence, PLANNING_KINDS
         expected_names.update(verify_evidence(package['evidence_bundles'], manifest,
             package['run_manifest_sha256'], entries, archive.read))
+        if any(b['kind'] in PLANNING_KINDS for b in package['evidence_bundles']) != planning:
+            raise ValueError('Planning evidence requires the planning package format')
+        selected = [b['id'] for b in package['evidence_bundles'] if b['kind'] == 'scenarios']
+        if selected:
+            from .release_planning import SNAPSHOT_NAME, verify_jobs
+            expected_names.add(SNAPSHOT_NAME)
+            verify_jobs(json.loads(archive.read(SNAPSHOT_NAME)), selected, package['run_id'], archive.read)
     if set(entries) != expected_names:
         raise ValueError("Unexpected or missing package payload")
     if (entries[run_name]["sha256"] != package["run_manifest_sha256"]
@@ -303,6 +331,9 @@ def restore_package(package, destination):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(entry) as source, target.open("xb") as sink:
                     shutil.copyfileobj(source, sink)
+            from .release_planning import SNAPSHOT_NAME, restore_jobs
+            if SNAPSHOT_NAME in manifest['files']:
+                restore_jobs(json.loads(archive.read(SNAPSHOT_NAME)), stage / 'outputs')
             # mkdir is an atomic no-clobber reservation on Windows and POSIX.
             destination.mkdir(exist_ok=False)
             # A failed move leaves a visible partial restore; retry in a new directory.
