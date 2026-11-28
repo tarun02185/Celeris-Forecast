@@ -6,8 +6,10 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+import pandas as pd
 from pydantic import BaseModel
 
+from .detectors import detection_manifest
 from .storage import file_hash, read_catalog, resolve_run
 
 
@@ -315,6 +317,70 @@ def create_app(output=Path("outputs"), ui_directory=None):
                 [manifest["run_id"], *params]))
         return {"run_id": manifest["run_id"], "months": months,
                 "basis": "Distinct ledger issues by month. Corrections and quarantines (or high severity) are the flagged events; routine retained rows are counted but not flagged. Unresolved keys without an attributable month stay in the register only."}
+
+    def require_detection(manifest):
+        bundle = detection_manifest(output, manifest["run_id"])
+        if bundle is None:
+            raise HTTPException(409, "No anomaly bundle for this run. Run celeris detect first.")
+        info = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+        if info.get("source_run_id") != manifest["run_id"]:
+            raise HTTPException(409, "Detection bundle belongs to a different run")
+        for artifact in info["artifacts"]:
+            target = (bundle / artifact["relative_path"]).resolve()
+            if (target.parent != bundle.resolve() or not target.is_file()
+                    or file_hash(target) != artifact["sha256"]):
+                raise HTTPException(409, "Detection artifact integrity failure")
+        return bundle, info
+
+    @app.get("/api/anomalies")
+    def anomaly_register(selected: Run, detector: str | None = None,
+                         classification: Literal["error", "real_event", "uncertain"] | None = None,
+                         severity: Literal["high", "info"] | None = None,
+                         sku: list[str] | None = Query(None), region: list[str] | None = Query(None),
+                         limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)):
+        """Paged expert register from the saved detection bundle; evidence is a separate detail call."""
+        _, manifest = selected
+        bundle, info = require_detection(manifest)
+        register = pd.read_parquet(bundle / "anomaly_register.parquet")
+        filters = {"detector": detector, "classification": classification, "severity": severity}
+        for column, value in filters.items():
+            if value:
+                register = register.loc[register[column].eq(value)]
+        if sku:
+            register = register.loc[register.sku_id.isin(sku)]
+        if region:
+            register = register.loc[register.region.isin(region)]
+        page = register.iloc[offset:offset + limit].drop(columns=["evidence_json"])
+        summary = pd.read_csv(bundle / "detector_summary.csv")
+        return {"run_id": manifest["run_id"], "detection_id": info["detection_id"],
+                "total": int(len(register)), "offset": offset, "limit": limit,
+                "detectors": json.loads(summary.to_json(orient="records")),
+                "anomalies": json.loads(page.to_json(orient="records", date_format="iso"))}
+
+    @app.get("/api/anomalies/{anomaly_id}")
+    def anomaly_detail(anomaly_id: str, selected: Run):
+        _, manifest = selected
+        bundle, info = require_detection(manifest)
+        register = pd.read_parquet(bundle / "anomaly_register.parquet")
+        row = register.loc[register.anomaly_id.eq(anomaly_id)]
+        if row.empty:
+            raise HTTPException(404, "Unknown anomaly id")
+        item = json.loads(row.iloc[[0]].to_json(orient="records", date_format="iso"))[0]
+        item["evidence"] = json.loads(item.pop("evidence_json"))
+        return {"run_id": manifest["run_id"], "detection_id": info["detection_id"], "anomaly": item}
+
+    @app.get("/api/drivers")
+    def drivers(selected: Run):
+        """Family and application lag associations plus same-calendar exposure indices."""
+        _, manifest = selected
+        bundle, info = require_detection(manifest)
+        summary = json.loads((bundle / "summary.json").read_text(encoding="utf-8"))
+        return {"run_id": manifest["run_id"], "detection_id": info["detection_id"],
+                "cohort_lags": json.loads(pd.read_parquet(bundle / "driver_lag_stability.parquet")
+                                          .to_json(orient="records", date_format="iso")),
+                "event_effects": json.loads(pd.read_parquet(bundle / "driver_event_effects.parquet")
+                                            .to_json(orient="records", date_format="iso")),
+                "policy": summary["policy"], "limitations": summary["limitations"]}
 
     @app.get("/api/downloads")
     def downloads(selected: Run):

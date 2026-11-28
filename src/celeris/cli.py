@@ -22,6 +22,9 @@ def main():
     diagnose.add_argument("--output", type=Path, default=Path("outputs"))
     diagnose.add_argument("--run-id")
     diagnose.add_argument("--input", type=Path, help="Matching source archive to rebuild seasonal, customer, lifecycle and event cohorts")
+    detect = sub.add_parser("detect", help="Build an expert anomaly register and driver tables from a saved run; do not activate")
+    detect.add_argument("--output", type=Path, default=Path("outputs"))
+    detect.add_argument("--run-id")
     feature_benchmark = sub.add_parser("feature-benchmark", help="Compare M1F using an immutable M1 run; do not activate")
     feature_benchmark.add_argument("--input", type=Path, required=True)
     feature_benchmark.add_argument("--output", type=Path, default=Path("outputs"))
@@ -48,6 +51,9 @@ def main():
     elif args.command == "diagnose":
         from .diagnostics import diagnose_run
         print(json.dumps({"diagnostics_path": str(diagnose_run(args.output, args.run_id, args.input))}, indent=2))
+    elif args.command == "detect":
+        from .detectors import detect_run
+        print(json.dumps({"detection_path": str(detect_run(args.output, args.run_id))}, indent=2))
     elif args.command == "feature-benchmark":
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .feature_benchmark import benchmark_features

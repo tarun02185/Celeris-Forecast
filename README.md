@@ -59,7 +59,7 @@ With the built UI/API running against a complete development-backtest run, run b
 npm --prefix ui test
 ```
 
-The browser suite uses installed Microsoft Edge on Windows; on other systems install Playwright Chromium with `cd ui` followed by `npx playwright install chromium`. Seven browser checks cover real API integration, run/filter persistence, Back/Forward, family/SKU dependencies, evidence/download focus, full-run exports, recovery from failures/empty states, stale responses, mobile overflow and local font/chart loading. Screenshots and failure traces go to ignored `outputs/`. The Python suite has 52 passing tests, including OR-within/AND-between filters, faceted options, pinned exports, scoped mix and seasonal responses, monthly flag-to-evidence linkage and optional SPA deep links. TypeScript and the production build pass. The original M1 and M1F benchmark/submission artifacts remain unchanged.
+The browser suite uses installed Microsoft Edge on Windows; on other systems install Playwright Chromium with `cd ui` followed by `npx playwright install chromium`. Seven browser checks cover real API integration, run/filter persistence, Back/Forward, family/SKU dependencies, evidence/download focus, full-run exports, recovery from failures/empty states, stale responses, mobile overflow and local font/chart loading. Screenshots and failure traces go to ignored `outputs/`. The Python suite has 64 passing tests, including OR-within/AND-between filters, faceted options, pinned exports, scoped mix and seasonal responses, monthly flag-to-evidence linkage, detector rules and evidence, bundle determinism/integrity and optional SPA deep links. TypeScript and the production build pass. The original M1 and M1F benchmark/submission artifacts remain unchanged.
 
 ## Implemented behavior
 
@@ -96,6 +96,9 @@ The browser suite uses installed Microsoft Edge on Windows; on other systems ins
 | `/api/quality` | Full-run quality and disposition counts |
 | `/api/issues`, `/api/evidence/{issue_id}` | Scoped issue register and original source evidence |
 | `/api/anomalies/timeline` | Distinct ledger flags per issue month with the first issue id for evidence |
+| `/api/anomalies` | Paged expert register from the saved detection bundle; filters `detector`, `classification`, `severity`, `sku`, `region`; 409 until `celeris detect` has run |
+| `/api/anomalies/{anomaly_id}` | One register row with its typed evidence, window provenance and classification |
+| `/api/drivers` | Cohort lag associations (family and application, early/late windows) and same-calendar event indices with limitations |
 | `/api/downloads`, `/api/export/{kind}` | Allowlisted, hash-checked full-run artifacts |
 
 Pass `run_id` to pin a request. Filters are `family`, `sku`, `region`, `channel`, `customer`; repeat query parameters for multiple selections, e.g. `region=India&region=Europe`. Values are OR within a dimension and AND between dimensions, using bound SQL parameters. Faceted options respect other dimensions; family options omit the child SKU restriction so the UI can clear incompatible SKUs on a family change. Facet counts are history/test assignment rows, not demand totals or distinct series. Row endpoints also accept `limit` (maximum 1,000) and `offset`. All downloads currently have explicit `full_run` scope; official submission always ignores filters. The quality summary is also explicitly full-run. Filtered analytical exports and filtered quality summaries remain follow-up work.
@@ -190,4 +193,17 @@ M1F's pooled WAPE is 34.20%, versus M1's 34.27% (0.18% relative improvement), bu
 
 The comparison took 238.64 seconds, including 74.92 seconds for the two selector-plus-refit stages, which selected 93 and 72 iterations. This timing reuses saved M1 examples and does not include rebuilding the original pipeline. Both original M1 inference checks and both M1F save/reload checks had zero maximum prediction difference. All 59 derived artifacts and the 58,219-row submission passed validation. Original B1/B2/M1 predictions and submission bytes were preserved; pinned API checks returned both M1F folds, all 38 horizon slices, empty-filter results and the identical submission download. All 45 tests pass, with two dependency deprecation warnings.
 
-The local `docs/07-Implementation-Status.md` tracks detailed implementation progress. The current quarterly distribution-shift protocol has a calendar-support no-go and remains disabled. The four React workspaces now provide the local shell and existing evidence views; advanced detectors, calibrated uncertainty, scenarios, procurement and the remaining analytical views stay in the committed final scope.
+### Expert anomaly and driver register
+
+```powershell
+& ./.venv/Scripts/python.exe -m celeris.cli detect
+& ./.venv/Scripts/python.exe -m celeris.cli detect --run-id 20261128T054046Z_bb7e304e
+```
+
+`celeris detect` reads the saved analytical tables, verifies their hashes, and writes a separately versioned bundle under `outputs/anomalies/<run_id>/<detection_id>/`: `anomaly_register.parquet`, `detector_summary.csv`, `driver_lag_stability.parquet`, `driver_event_effects.parquet`, `summary.json` and a hash manifest with the source run/artifact hashes, code hashes and detector policy. It never activates a run, touches the active pointer or alters the source run.
+
+Every register row carries the source run, the observation window used, an anomaly id, detector, classification (`error`, `real_event` or `uncertain`), severity, confidence and typed evidence. Detector windows stop at March 2025, so months inside the locked April 2025–October 2026 evaluation period never enter. The eight detectors cover structural level breaks confirmed across consecutive windows, month-before-price-rise buying with a year-over-year excess, autocorrelation changes in the recent versus previous 12-month ordering cycle, observed customer/channel switches, suspected lost accounts after a silence (checked against stockouts, EOL and successor SKUs), master-versus-transaction lifecycle and mapping conflicts, supply constraints with the requested unit estimate, and holiday exposure against the same calendar month in prior unexposed years.
+
+Driver tables report family and application (ICE/EV/Universal) lag associations after trailing-year level control, split into early and late windows, plus same-calendar event indices. These describe associations, not causal effects. Master and event publication vintages remain unavailable, so a conflict can be a late correction rather than a wrong transaction. A long silence is a suspicion, not a confirmed lost account. The paged `/api/anomalies`, `/api/anomalies/{anomaly_id}` and `/api/drivers` endpoints serve the bundle; they return 409 until `celeris detect` has produced one for the pinned run.
+
+The local `docs/07-Implementation-Status.md` tracks detailed implementation progress. The current quarterly distribution-shift protocol has a calendar-support no-go and remains disabled. The four React workspaces now provide the local shell and existing evidence views; the lifecycle, stockout and driver tabs, calibrated uncertainty, scenarios, procurement, filtered exports and final packaging stay in the committed final scope.
