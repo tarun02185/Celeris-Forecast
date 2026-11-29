@@ -87,25 +87,44 @@ export function Timeline({ overview, historyOnly = false }: { overview: Row; his
     void import('./chart').then(({ initChart }) => {
     if (disposed || !node.current) return;
     chart = initChart(node.current);
+    const splitRequests = !revenue;
     const series = revenue ? [
-      { name: 'Observed revenue (USD)', data: data.map(r => r.observed_revenue_usd ?? null), color: '#51606D', dash: false },
-      { name: 'Estimated forecast revenue (USD)', data: data.map(r => r.estimated_revenue_usd ?? null), color: '#00324B', dash: true },
+      { name: 'Observed revenue', field: 'observed_revenue_usd', color: '#51606D', dash: false, axis: 0 },
+      ...(!historyOnly ? [{ name: 'Estimated forecast revenue', field: 'estimated_revenue_usd', color: '#00324B', dash: true, axis: 0 }] : []),
     ] : [
-      { name: 'Actual shipments', data: data.map(r => r.actual_shipments ?? null), color: '#51606D', dash: false },
-      { name: 'Known requests · partial coverage', data: data.map(r => r.known_requested ?? null), color: '#0369A1', dash: true },
-      { name: `${overview.selected_model || 'B1'} point forecast`, data: data.map(r => r.baseline_point ?? null), color: '#00324B', dash: true },
+      { name: 'Actual shipments', field: 'actual_shipments', color: '#51606D', dash: false, axis: 0 },
+      ...(!historyOnly ? [{ name: `${overview.selected_model || 'B1'} point forecast`, field: 'baseline_point', color: '#00324B', dash: true, axis: 0 }] : []),
+      { name: 'Known requests · subset', field: 'known_requested', color: '#0369A1', dash: true, axis: 1 },
     ];
-    chart.setOption({ animation: false, aria: { enabled: true }, tooltip: { trigger: 'axis' }, legend: { bottom: 0, type: 'scroll' }, grid: { left: 70, right: 24, top: 30, bottom: 80 },
-      xAxis: { type: 'category', data: data.map(r => month(r.month)), boundaryGap: false, axisLabel: { hideOverlap: true } },
-      yAxis: { type: 'value', name: revenue ? 'USD' : 'Units', axisLabel: { formatter: (v: number) => number(v, true) } },
-      series: series.filter(s => !historyOnly || !s.name.toLowerCase().includes('forecast')).map((s, i) => ({ type: 'line', name: s.name, data: s.data, connectNulls: false, showSymbol: false,
+    const axis = { type: 'category', data: data.map(r => month(r.month)), boundaryGap: false, axisLabel: { hideOverlap: true } };
+    const valueAxis = { type: 'value', min: 0, axisLabel: { formatter: (v: number) => number(v, true) } };
+    chart.setOption({ animation: false, aria: { enabled: true },
+      tooltip: { trigger: 'axis', confine: true, renderMode: 'richText', formatter: (points: { dataIndex: number }[]) => {
+        const row = data[points[0]?.dataIndex];
+        if (!row) return '';
+        const lines = [`${month(row.month)} · ${row.part === 'Forecast' ? 'Saved prediction' : 'Historical observations'}`];
+        for (const item of series) {
+          if (row.part === 'Forecast' && item.field !== 'baseline_point' && item.field !== 'estimated_revenue_usd') continue;
+          if (row.part === 'History' && (item.field === 'baseline_point' || item.field === 'estimated_revenue_usd')) continue;
+          lines.push(`${item.name}: ${row[item.field] == null ? 'Unknown' : number(row[item.field]) + (revenue ? ' USD' : ' units')}`);
+        }
+        if (!revenue && row.part === 'History') lines.push(`Requests recorded: ${number(row.request_rows)} / ${number(row.calendar_rows)} calendar rows`);
+        lines.push('Gaps are unknown; zero means a recorded zero.');
+        return lines.join('\n');
+      } },
+      legend: { bottom: 0, type: 'scroll', textStyle: { fontSize: 11 } },
+      grid: splitRequests ? [{ left: 60, right: 24, top: 36, bottom: 210 }, { left: 60, right: 24, height: 100, bottom: 70 }] : { left: 65, right: 24, top: 36, bottom: 65 },
+      xAxis: splitRequests ? [{ ...axis, gridIndex: 0, axisLabel: { show: false } }, { ...axis, gridIndex: 1 }] : axis,
+      yAxis: splitRequests ? [{ ...valueAxis, name: historyOnly ? 'Shipment units' : 'Shipment / forecast units', gridIndex: 0 }, { ...valueAxis, name: 'Request units · separate scale', gridIndex: 1 }] : { ...valueAxis, name: 'USD' },
+      series: series.map((s, i) => ({ type: 'line', name: s.name, data: data.map(row => row[s.field] ?? null), xAxisIndex: s.axis, yAxisIndex: s.axis,
+        connectNulls: false, showSymbol: data.length < 4, symbolSize: 7,
         itemStyle: { color: s.color }, lineStyle: { width: 2, type: s.dash ? 'dashed' : 'solid' },
-        markLine: i === 0 && boundaryVisible ? { symbol: 'none', label: { formatter: 'Forecast', position: 'insideEndTop' }, lineStyle: { color: '#72787E', type: 'dashed' }, data: [{ xAxis: month(window.forecastStart) }] } : undefined })) });
+        markLine: i === 0 && boundaryVisible ? { symbol: 'none', label: { formatter: 'Forecast starts', position: 'insideEndTop' }, lineStyle: { color: '#72787E', type: 'dashed' }, data: [{ xAxis: month(window.forecastStart) }] } : undefined })) });
     observer = new ResizeObserver(() => chart?.resize()); observer.observe(node.current);
     }).catch(() => { if (!disposed) setChartError(true); });
     return () => { disposed = true; observer?.disconnect(); chart?.dispose(); };
   }, [key, table]);
-  return <Panel title={historyOnly ? 'Demand through time' : 'History into the forecast horizon'} note="Calendar months · Gaps remain unknown · No calibrated range available" action={<div className="segmented"><button aria-pressed={!revenue} onClick={() => setRevenue(false)}>Units</button><button aria-pressed={revenue} onClick={() => setRevenue(true)}>Revenue</button></div>}>
+  return <Panel title={historyOnly ? 'Demand through time' : 'History into the forecast horizon'} note={historyOnly ? 'Historical observations · Calendar months · Gaps remain unknown' : 'Historical observations and saved point predictions · No validated uncertainty range'} action={<div className="segmented"><button aria-pressed={!revenue} onClick={() => setRevenue(false)}>Units</button><button aria-pressed={revenue} onClick={() => setRevenue(true)}>Revenue</button></div>}>
     <div className="chart-toolbar"><label><input type="checkbox" checked={full && !window.custom} onChange={e => setFull(e.target.checked)}/> Full history</label><button onClick={() => setTable(!table)}>{table ? 'Show chart' : 'Show data table'}</button></div>
     <form className="timeline-range" noValidate onSubmit={event => {
       event.preventDefault(); const error = rangeError(start, end); setInputError(error);
@@ -116,8 +135,10 @@ export function Timeline({ overview, historyOnly = false }: { overview: Row; his
       <button type="submit">Apply range</button><button type="button" disabled={!window.custom} onClick={() => changeQuery({ start_month: null, end_month: null })}>Reset range</button>
     </form>
     {(inputError || window.error) && <p role="alert">{inputError || window.error}</p>}
-    <p className="note">Inclusive timeline viewport{!window.error && `: ${month(window.start)} – ${month(window.end)}`}. {historyOnly ? `History ends ${month(overview.timeline.history_end)}. ` : `Forecast begins ${month(window.forecastStart)}. `}Headlines, detail registers and downloads keep their full selected scope.</p>
+    <p className="note">Selected timeline range{!window.error && `: ${month(window.start)} – ${month(window.end)}`}. {historyOnly ? `History ends ${month(overview.timeline.history_end)}. ` : `Forecast begins ${month(window.forecastStart)}. `}Headlines, detail registers and downloads keep their full selected scope.</p>
+    {!window.error && data.length > 0 && <p className="note timeline-displayed">Showing {month(data[0].month)} – {month(data[data.length - 1].month)}{data[0].month !== window.start || data[data.length - 1].month !== window.end ? ' · Only the intersection with saved calendar bounds is displayed.' : '.'}</p>}
+    {!revenue && <p className="note request-explanation"><strong>Known requests cover only records with supplied request data.</strong> The lower plot uses its own scale so this small subset stays visible. It is not total demand and cannot be subtracted from shipments to estimate unmet demand. Missing request values remain unknown.</p>}
     {chartError && <p role="alert">Chart could not load. Use the data table to inspect the saved values.</p>}
-    {window.error ? null : !window.hasData ? <p role="status" className="empty">No saved timeline data intersects this range and selection. Choose another range or reset it.</p> : table ? <DataTable caption="Monthly history and forecast" rows={data} columns={[{ key: 'month', label: 'Month', render: r => month(r.month) }, { key: 'part', label: 'Basis' }, ...(revenue ? [{ key: 'observed_revenue_usd', label: 'Observed USD', numeric: true, render: (r: Row) => number(r.observed_revenue_usd) }, { key: 'estimated_revenue_usd', label: 'Estimated USD', numeric: true, render: (r: Row) => number(r.estimated_revenue_usd) }] : [{ key: 'actual_shipments', label: 'Shipments', numeric: true, render: (r: Row) => number(r.actual_shipments) }, { key: 'known_requested', label: 'Known requests', numeric: true, render: (r: Row) => number(r.known_requested) }, { key: 'baseline_point', label: `${overview.selected_model || 'B1'} point`, numeric: true, render: (r: Row) => number(r.baseline_point) }])]} /> : <div className="chart" ref={node} role="img" aria-label="Monthly time series. Use Show data table for accessible values."/>}
+    {window.error ? null : !window.hasData ? <p role="status" className="empty">No saved timeline data intersects this range and selection. Choose another range or reset it.</p> : table ? <DataTable caption="Monthly history and forecast" rows={data} columns={[{ key: 'month', label: 'Month', render: r => month(r.month) }, { key: 'part', label: 'Basis' }, ...(revenue ? [{ key: 'observed_revenue_usd', label: 'Observed USD', numeric: true, render: (r: Row) => number(r.observed_revenue_usd) }, { key: 'estimated_revenue_usd', label: 'Estimated USD', numeric: true, render: (r: Row) => number(r.estimated_revenue_usd) }] : [{ key: 'actual_shipments', label: 'Shipments', numeric: true, render: (r: Row) => number(r.actual_shipments) }, { key: 'known_requested', label: 'Known requests', numeric: true, render: (r: Row) => number(r.known_requested) }, { key: 'request_rows', label: 'Rows with requests', numeric: true, render: (r: Row) => number(r.request_rows) }, { key: 'calendar_rows', label: 'Calendar rows', numeric: true, render: (r: Row) => number(r.calendar_rows) }, ...(!historyOnly ? [{ key: 'baseline_point', label: `${overview.selected_model || 'B1'} point`, numeric: true, render: (r: Row) => number(r.baseline_point) }] : [])])]} /> : <div className={"chart" + (!revenue ? " chart-split" : "")} ref={node} role="img" aria-label="Monthly time series. Use Show data table for accessible values."/>}
   </Panel>;
 }

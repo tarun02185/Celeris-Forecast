@@ -117,6 +117,30 @@ def test_api_without_active_run(tmp_path):
         assert client.get("/api/overview").status_code == 503
 
 
+def test_overview_state_proportions_and_request_coverage_keep_unknowns(tiny_run):
+    root, path, _, _, _ = tiny_run
+    history = pd.read_parquet(path / 'observation.parquet')
+    with TestClient(create_app(root / 'outputs')) as client:
+        payload = client.get('/api/overview').json()
+        for row in payload['history']:
+            original = history[history.month.eq(pd.Timestamp(row['month']))]
+            assert row['calendar_rows'] == len(original)
+            keys = ['state_observed_rows', 'state_observed_zero_rows', 'inactive_rows',
+                    'target_missing_rows', 'row_missing_rows', 'quarantined_rows']
+            assert sum(row[key] for key in keys) == row['calendar_rows']
+            assert row['request_rows'] == original.demand_requested.notna().sum()
+            assert row['observed_rows'] == original.units_shipped_clean.notna().sum()
+        january, february = payload['history'][:2]
+        assert january['state_observed_zero_rows'] == 1
+        assert january['state_observed_rows'] == 0
+        assert january['actual_shipments'] == january['known_requested'] == 0
+        assert january['request_rows'] == 1
+        assert february['row_missing_rows'] == 1
+        assert february['actual_shipments'] is None and february['known_requested'] is None
+        assert february['request_rows'] == 0
+        assert client.get('/api/overview?region=Unknown').json()['history'] == []
+
+
 def test_multiselect_filters_facets_and_pinned_exports(tiny_run):
     root, path, _, _, _ = tiny_run
     with TestClient(create_app(root / "outputs")) as client:

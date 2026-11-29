@@ -14,7 +14,7 @@ export function timelineWindow(overview: Row, params: URLSearchParams, historyOn
   const custom = params.has('start_month') || params.has('end_month');
   const start = custom ? params.get('start_month') || '' : params.get('history') === 'full'
     ? bounds.history_start : monthAt(Math.max(monthIndex(bounds.history_start), monthIndex(bounds.history_end) - 23));
-  const end = custom ? params.get('end_month') || '' : bounds.forecast_end;
+  const end = custom ? params.get('end_month') || '' : historyOnly ? bounds.history_end : bounds.forecast_end;
   const error = rangeError(start, end);
   const first = error ? 1 : Math.max(monthIndex(start), monthIndex(bounds.history_start));
   const last = error ? 0 : Math.min(monthIndex(end), monthIndex(historyOnly ? bounds.history_end : bounds.forecast_end));

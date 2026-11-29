@@ -30,3 +30,5 @@ Step 2 complete: shared native popovers, viewport containment, searchable empty 
 ## Reproduction
 
 Use the existing Python 3.12 environment and UI lockfile. Run `npm --prefix ui run build`, then `./.venv/Scripts/python.exe -m celeris.cli serve --ui ui/dist --port 8000`. Run browser checks with `npm --prefix ui test` and Python checks with `./.venv/Scripts/python.exe -m pytest -q`. Generated screenshots, reports and integrity inventories go under ignored `outputs/ui-audit/`. The unpinned app resolves the existing active run, then pins it in the URL; an explicit run selection must never change that pointer.
+
+Step 3 complete: API retains original fields and adds disjoint shipment-state/request counts. All 94 actual history months partition exactly; October 2026 has 21 absent rows / 3,083 calendar rows and 20 rows with requests. Separate request scale, truthful date intersections, proportions and accessible count tables are implemented. Eight API checks and ten chart/timeline checks pass; build passes. No saved artifacts or analytical masks changed.

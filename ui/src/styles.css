@@ -48,3 +48,12 @@
 .facet-options label{cursor:pointer;overflow-wrap:anywhere}
 .facet-options label:hover{background:var(--low)}
 @media(max-width:1023px){.drawer .facet>.popover-content{position:static;width:100%;max-height:none;box-shadow:none;margin-top:6px}.drawer .facet-options{max-height:220px}}
+.chart-split{height:490px}
+.state-strip{gap:2px;align-items:stretch;margin-top:16px}
+.state-cell{height:72px;display:flex;flex-direction:column;overflow:hidden;min-width:0;border-radius:2px}
+.state-segment{display:block;width:100%;flex-shrink:0}
+.state-strip+.flag-axis{margin-bottom:12px}
+.panel details>summary{cursor:pointer;color:var(--primary);padding:12px 0;font-weight:600}
+.timeline-displayed{font-weight:600;margin-top:-6px}
+.request-explanation{background:#F3F7FA;border-left:3px solid var(--info);padding:10px 12px}
+@media(max-width:600px){.chart-split{height:470px}.panel-heading{flex-wrap:wrap}.panel-heading>div{min-width:0}.state-strip{gap:1px}}

@@ -36,7 +36,7 @@ test('inclusive date window persists across workspaces, drawers and browser hist
   await page.getByRole('link', { name: 'Demand Intelligence', exact: true }).click();
   await expect(page.getByText('No saved timeline data intersects this range and selection. Choose another range or reset it.', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Timeline start month')).toHaveValue('2027-01');
-  await expect(page.getByRole('list', { name: 'Observation state by month; the most severe state in each month is shown' }).getByRole('listitem')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Observation state proportions by month' }).getByRole('listitem')).toHaveCount(0);
   await page.getByRole('link', { name: 'Forecast & Planning', exact: true }).click();
   await page.getByRole('button', { name: 'Show data table', exact: true }).click();
   await expect(table.locator('tbody tr')).toHaveCount(3);
@@ -77,9 +77,9 @@ test('historical strip and flagged months use the inclusive range and reset rest
   await page.goto('/demand?history=full&start_month=2023-01&end_month=2023-03');
   await page.getByRole('button', { name: 'Show data table', exact: true }).click();
   await expect(page.getByRole('table', { name: 'Monthly history and forecast' }).locator('tbody tr')).toHaveCount(3);
-  const strip = page.getByRole('list', { name: 'Observation state by month; the most severe state in each month is shown' });
+  const strip = page.getByRole('list', { name: 'Observation state proportions by month' });
   await expect(strip.getByRole('listitem')).toHaveCount(3);
-  await expect(strip).toContainText('Jan 2023'); await expect(strip).toContainText('Mar 2023');
+  await expect(strip.getByRole('listitem').first()).toHaveAttribute('aria-label', /Jan 2023/); await expect(strip.getByRole('listitem').last()).toHaveAttribute('aria-label', /Mar 2023/);
   await expect(page.getByText('Flagged-month viewport: Jan 2023 – Mar 2023.', { exact: false })).toBeVisible();
   const flags = page.locator('.flag-month');
   for (const label of await flags.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))) expect(label).toMatch(/^(Jan|Feb|Mar) 2023:/);

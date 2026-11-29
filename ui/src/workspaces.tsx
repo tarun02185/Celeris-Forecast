@@ -7,6 +7,7 @@ import { AnalyticalExports } from './exports';
 import { LaunchEvidence } from './lifecycle';
 import { StockoutEvidence } from './stockouts';
 import { apiUrl, changeQuery, month, money, number, percent, useApi, workspace, type Row } from './state';
+import { StateStrip } from './observations';
 import { rangeError, timelineWindow } from './timeline';
 import { Reconciliation } from './reconciliation';
 import { IntervalEvidence } from './intervals';
@@ -69,18 +70,6 @@ export function Flags({ params, openEvidence, compact = false }: { params: URLSe
   </> : custom ? <p role="status">No flagged months intersect this range and selection.</p> : <Empty text="No monthly-attributable issues match this selection."/>)}</Status>;
 }
 
-const stateOrder = ['quarantined', 'row_missing', 'target_missing', 'observed_zero', 'inactive', 'observed', 'unknown'] as const;
-const stateLabels: Record<string, string> = { quarantined: 'Quarantined', row_missing: 'Row missing', target_missing: 'Target missing', observed_zero: 'Observed zero', inactive: 'Inactive', observed: 'Observed', unknown: 'No matching saved row' };
-
-function StateStrip({ rows }: { rows: Row[] }) {
-  const state = (row: Row) => stateOrder.find(key => Number(row[key + '_rows']) > 0) ?? 'unknown';
-  return <><div className="state-strip" role="list" aria-label="Observation state by month; the most severe state in each month is shown">
-    {rows.map((row: Row) => <span role="listitem" key={String(row.month)} className={'state-cell state-' + state(row)} title={`${month(row.month)}: ${stateLabels[state(row)]}`}>
-      <span className="sr-only">{month(row.month)}: {stateLabels[state(row)]}. {number(row.observed_rows)} observed, {number(row.observed_zero_rows)} observed zeros, {number(row.target_missing_rows)} target missing, {number(row.row_missing_rows)} row missing, {number(row.inactive_rows)} inactive, {number(row.quarantined_rows)} quarantined.</span>
-    </span>)}
-  </div><ul className="state-legend">{stateOrder.map(key => <li key={key}><span className={'state-swatch state-' + key} aria-hidden="true"/>{stateLabels[key]}</li>)}</ul></>;
-}
-
 export function Seasonal({ params }: { params: URLSearchParams }) {
   const profile = useApi(apiUrl('seasonal', params));
   const node = useRef<HTMLDivElement>(null);
@@ -97,8 +86,8 @@ export function Seasonal({ params }: { params: URLSearchParams }) {
     void import('./chart').then(({ initChart }) => {
       if (disposed || !node.current) return;
       chart = initChart(node.current);
-      chart.setOption({ animation: false, aria: { enabled: true }, tooltip: { trigger: 'axis', valueFormatter: (value: number) => Number(value).toFixed(3) },
-        grid: { left: 48, right: 16, top: 24, bottom: 28 },
+      chart.setOption({ animation: false, aria: { enabled: true }, tooltip: { trigger: 'axis', confine: true, renderMode: 'richText', valueFormatter: (value: number | null) => value == null ? 'Unknown' : `${Number(value).toFixed(3)} × year average` },
+        grid: { left: 48, right: 24, top: 36, bottom: 36 },
         xAxis: { type: 'category', data: months.map((row: Row) => new Date(Date.UTC(2024, row.calendar_month - 1, 1)).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })) },
         yAxis: { type: 'value', name: 'Index', min: 0 },
         series: [{ type: 'bar', name: 'Seasonal index', data: months.map((row: Row) => row.seasonal_index), itemStyle: { color: '#00324B' },
@@ -146,10 +135,10 @@ export function Demand({ params, openEvidence }: { params: URLSearchParams; open
   const overview = useApi(apiUrl('overview', params));
   const page = pageNumber(params);
   const history = useApi(apiUrl('history', params, true, { limit: '20', offset: String(page * 20) }));
-  return <><Status {...overview}>{overview.data && (overview.data.history.length ? <Panel title="Shipments and observation states" note="Observed shipments are the line. The strip shows the most severe state in each month.">
+  return <><Status {...overview}>{overview.data && (overview.data.history.length ? <>
     <Timeline overview={overview.data} historyOnly/>
     <StateStrip rows={timelineWindow(overview.data, params, true).rows}/>
-  </Panel> : <Empty text="This selection has no historical observations."/>)}</Status>
+  </> : <Empty text="This selection has no historical observations."/>)}</Status>
     <Seasonal params={params}/>
     <Panel title="Flagged months in this selection" note="Corrections and quarantines from the quality ledger · Select a bar to open its evidence">
       <Flags params={params} openEvidence={openEvidence} compact/>
