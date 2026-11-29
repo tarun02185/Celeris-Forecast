@@ -34,18 +34,15 @@ test('final holdout stays separate, pins exports and retains global blocks under
   expect(empty.summary).toEqual(global.summary);
 });
 
-test('saved B2 model identity appears in overview, timeline and sensitivity', async ({ page }) => {
+test('saved B2 model identity appears in overview, timeline and forecast', async ({ page }) => {
   await page.goto(`/overview?run_id=${run}`);
   await expect(page.getByText('Units · B2 saved point forecast', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'A frozen point policy', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Show data table', exact: true }).click();
   await expect(page.getByRole('columnheader', { name: 'B2 point', exact: true })).toBeVisible();
-  await page.goto(`/planning?run_id=${run}&tab=scenarios&sku=PMP-001&region=India`);
-  await expect(page.getByText('B2 has no macro response.', { exact: true })).toBeVisible();
-  await page.getByLabel('Scenario name', { exact: true }).fill('B2 browser validation fixture');
-  await page.getByRole('button', { name: 'Run sensitivity scenario', exact: true }).click();
-  await expect(page.getByText('Scenario status: complete', { exact: true })).toBeVisible({ timeout: 30000 });
-  await expect(page.getByText('B2 has no macro inputs', { exact: true })).toBeVisible();
+  await page.goto(`/planning?run_id=${run}&tab=forecast&sku=PMP-001&region=India`);
+  await expect(page.getByText('B2 frozen point forecast.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Full submission/ })).toBeVisible();
 });
 
 test('final evidence fits mobile and run changes remove its pagination', async ({ page }) => {

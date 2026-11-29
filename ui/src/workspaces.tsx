@@ -13,8 +13,6 @@ import { Reconciliation } from './reconciliation';
 import { IntervalEvidence } from './intervals';
 import { JointPathEvidence } from './jointPaths';
 import { FinalEvaluation } from './finalEvaluation';
-import { ScenarioDownload } from './scenarios';
-import { ProcurementDownload } from './procurement';
 import { EventCalendar, EventCalendarDownload } from './eventCalendar';
 
 export type OpenEvidence = (id: string, element: HTMLElement) => void;
@@ -162,7 +160,7 @@ export function Forecast({ params, manifest }: { params: URLSearchParams; manife
   const page = pageNumber(params);
   const forecast = useApi(apiUrl('forecast', params, true, { limit: '20', offset: String(page * 20) }));
   const submission = manifest.artifacts.find((a: Row) => a.artifact_kind === 'submission');
-  return <><div className="notice"><span><strong>{manifest.selected_model || manifest.config.baseline} {manifest.locked_evaluation_run ? 'frozen' : 'provisional'} point forecast.</strong> Ranges, launch ramps and scenario effects are not yet validated.</span><a className="button primary" href={apiUrl('export/submission', params, false)}><Download size={16}/>Full submission · {number(submission?.row_count)} rows</a></div>
+  return <><div className="notice"><span><strong>{manifest.selected_model || manifest.config.baseline} {manifest.locked_evaluation_run ? 'frozen' : 'provisional'} point forecast.</strong> Forecast ranges, launch ramps and event effects remain unavailable.</span><a className="button primary" href={apiUrl('export/submission', params, false)}><Download size={16}/>Full submission · {number(submission?.row_count)} rows</a></div>
     <Status {...overview}>{overview.data && (overview.data.forecast.length ? <Timeline overview={overview.data}/> : <Empty text="This selection has no test rows in the forecast window."/>)}</Status>
     <Reconciliation params={params}/>
     <EventCalendar params={params}/>
@@ -209,8 +207,6 @@ const unavailable: Record<string, [string, string]> = {
   lifecycle: ['Lifecycle analysis', 'Predecessor transitions and validated launch-ramp analysis are still being implemented. Existing forecasts already enforce launch and end-of-life boundaries.'],
   stockouts: ['Stockout analysis', 'A dedicated supply-balance workspace is still being implemented. Known requested demand is available in Explorer and raw inventory evidence is in Downloads.'],
   drivers: ['Macro drivers', 'Lag stability and driver analysis are not available in this run. The M1F comparison is a joint feature bundle and does not establish individual or causal effects.'],
-  scenarios: ['What-if scenarios', 'The scenario engine is not yet implemented. No sensitivity estimate or changed forecast is available.'],
-  procurement: ['Procurement planning', 'Calibrated joint demand paths and explicit inventory, lead-time and lot-size policies are required before a P90 replenishment plan can be calculated.'],
 };
 export function Unavailable({ tab }: { tab: string }) {
   const [title, reason] = unavailable[tab];
@@ -221,7 +217,7 @@ export function Downloads({ params }: { params: URLSearchParams }) {
   const result = useApi(apiUrl('downloads', params, false));
   const [search, setSearch] = useState('');
   const matches = result.data?.artifacts.filter((a: Row) => a.relative_path.toLowerCase().includes(search.toLowerCase()));
-  return <><EventCalendarDownload params={params}/><ProcurementDownload params={params}/><ScenarioDownload params={params}/><AnalyticalExports params={params}/><h3>Full saved artifacts</h3><p>The official submission and the artifacts below contain the full saved run and ignore commercial filters.</p><label className="search">Find an artifact<input value={search} onChange={e => setSearch(e.target.value)} aria-label="Find an artifact"/></label><Status {...result}>{matches?.map((a: Row) => <article className="artifact" key={a.artifact_kind}><div><h3>{a.artifact_kind === 'submission' ? 'Official full submission' : a.relative_path}</h3><span className="badge">Full run</span></div><p>{a.row_count == null ? 'Row count not applicable' : `${number(a.row_count)} rows`} · {number(a.byte_size / 1024)} KB · Schema v{a.schema_version}</p><details><summary>Integrity and file details</summary><dl><dt>SHA-256</dt><dd className="mono hash">{a.sha256}</dd><dt>File format</dt><dd>{a.relative_path.split('.').pop().toUpperCase()}</dd></dl></details><a className={'button ' + (a.artifact_kind === 'submission' ? 'primary' : '')} href={apiUrl('export/' + encodeURIComponent(a.artifact_kind), params, false)}><Download size={16}/>Download {a.artifact_kind === 'submission' ? 'full submission' : 'artifact'}</a></article>)}{matches?.length === 0 && <p>No artifacts match this search.</p>}</Status></>;
+  return <><EventCalendarDownload params={params}/><AnalyticalExports params={params}/><h3>Full saved artifacts</h3><p>The official submission and the artifacts below contain the full saved run and ignore commercial filters.</p><label className="search">Find an artifact<input value={search} onChange={e => setSearch(e.target.value)} aria-label="Find an artifact"/></label><Status {...result}>{matches?.map((a: Row) => <article className="artifact" key={a.artifact_kind}><div><h3>{a.artifact_kind === 'submission' ? 'Official full submission' : a.relative_path}</h3><span className="badge">Full run</span></div><p>{a.row_count == null ? 'Row count not applicable' : `${number(a.row_count)} rows`} · {number(a.byte_size / 1024)} KB · Schema v{a.schema_version}</p><details><summary>Integrity and file details</summary><dl><dt>SHA-256</dt><dd className="mono hash">{a.sha256}</dd><dt>File format</dt><dd>{a.relative_path.split('.').pop().toUpperCase()}</dd></dl></details><a className={'button ' + (a.artifact_kind === 'submission' ? 'primary' : '')} href={apiUrl('export/' + encodeURIComponent(a.artifact_kind), params, false)}><Download size={16}/>Download {a.artifact_kind === 'submission' ? 'full submission' : 'artifact'}</a></article>)}{matches?.length === 0 && <p>No artifacts match this search.</p>}</Status></>;
 }
 
 export function EvidenceDetail({ params }: { params: URLSearchParams }) {

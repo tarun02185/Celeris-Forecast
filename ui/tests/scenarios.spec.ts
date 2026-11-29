@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 
+// Opt-in against an archived research UI, not the current release.
+test.skip(process.env.CELERIS_RESEARCH_UI !== '1', 'Historical research UI only');
+
 test('scenario drafts persist, PMI sensitivity stays honest and frozen exports ignore later filters', async ({ page, request }) => {
   await page.goto('/planning?tab=scenarios&sku=PMP-001&region=India');
   await expect(page.getByRole('heading', { name: 'What-if sensitivity', exact: true })).toBeVisible();

@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 
+// Opt-in against an archived research UI, not the current release.
+test.skip(process.env.CELERIS_RESEARCH_UI !== '1', 'Historical research UI only');
+
 test('procurement preserves unknowns, explicit inventory assumptions and frozen review downloads', async ({ page, request }) => {
   await page.goto('/planning?tab=procurement&sku=PMP-001&region=India');
   await expect(page.getByLabel('First decision month')).toHaveValue('2026-11');

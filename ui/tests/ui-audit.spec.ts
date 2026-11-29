@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 const routes = [
   '/overview', '/demand?tab=explorer', '/demand?tab=lifecycle', '/demand?tab=stockouts', '/demand?tab=drivers',
-  '/planning?tab=forecast', '/planning?tab=accuracy', '/planning?tab=scenarios', '/planning?tab=procurement',
+  '/planning?tab=forecast', '/planning?tab=accuracy',
   '/evidence?tab=health', '/evidence?tab=anomalies',
 ];
 

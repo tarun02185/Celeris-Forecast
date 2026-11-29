@@ -6,7 +6,7 @@ export type Filter = typeof filters[number];
 export type Row = Record<string, any>;
 export const tabs: Record<string, [string, string][]> = {
   '/demand': [['explorer', 'Explorer'], ['lifecycle', 'Lifecycle'], ['stockouts', 'Stockouts'], ['drivers', 'Macro drivers']],
-  '/planning': [['forecast', 'Forecast'], ['accuracy', 'Accuracy'], ['scenarios', 'What-if'], ['procurement', 'Procurement']],
+  '/planning': [['forecast', 'Forecast'], ['accuracy', 'Accuracy']],
   '/evidence': [['health', 'Data health'], ['anomalies', 'Anomalies']],
 };
 const subscribe = (callback: () => void) => { window.addEventListener('popstate', callback); return () => window.removeEventListener('popstate', callback); };

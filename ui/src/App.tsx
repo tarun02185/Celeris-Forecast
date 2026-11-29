@@ -6,8 +6,6 @@ import { Chips, FilterBar, Status } from './components';
 import { Drivers } from './analysis';
 import { Lifecycle } from './lifecycle';
 import { Stockouts } from './stockouts';
-import { Scenarios } from './scenarios';
-import { Procurement } from './procurement';
 import { Accuracy, Demand, Downloads, Evidence, EvidenceDetail, Forecast, Overview, Unavailable } from './workspaces';
 import { apiUrl, changeQuery, month, navigate, tabs, useApi, useLocation, workspace, workspaceUrl } from './state';
 
@@ -26,11 +24,30 @@ export default function App() {
   const knownTabs = tabs[location.pathname] || [];
   const requestedTab = params.get('tab');
   const remembered = sessionStorage.getItem('celeris-tab-' + location.pathname);
+  const removedTab = location.pathname === '/planning' && ['scenarios', 'procurement'].includes(requestedTab || remembered || '');
+  const [scopeNotice, setScopeNotice] = useState(false);
   const tab = knownTabs.find(([id]) => id === (requestedTab || remembered))?.[0] || knownTabs[0]?.[0];
-  const invalidTab = requestedTab && knownTabs.length && !knownTabs.some(([id]) => id === requestedTab);
+  const invalidTab = !removedTab && requestedTab && knownTabs.length && !knownTabs.some(([id]) => id === requestedTab);
   const [localDrawer, setLocalDrawer] = useState<'navigation' | 'filters' | null>(null);
   const drawer = params.get('drawer');
   const overlay = drawer === 'downloads' || drawer === 'evidence' ? drawer : localDrawer;
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    let changed = false;
+    if (removedTab) {
+      url.searchParams.set('tab', 'forecast');
+      sessionStorage.setItem('celeris-tab-/planning', 'forecast');
+      if (!sessionStorage.getItem('celeris-release-scope-notice')) {
+        sessionStorage.setItem('celeris-release-scope-notice', 'shown');
+        setScopeNotice(true);
+      }
+      changed = true;
+    }
+    for (const key of ['scenario_id', 'procurement_review_id']) {
+      if (url.searchParams.has(key)) { url.searchParams.delete(key); changed = true; }
+    }
+    if (changed) navigate(url, true);
+  }, [location.href, removedTab]);
   const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const rememberOpener = (event: Event) => {
@@ -62,8 +79,9 @@ export default function App() {
     </header>
     <main id="workspace" tabIndex={-1}><div className="workspace-title"><div><span className="eyebrow">{location.pathname === '/demand' || location.pathname === '/evidence' ? 'Historical data' : location.pathname === '/planning' ? 'Predictions & development evidence' : 'History & predictions'}</span><h1>{route?.title || 'Workspace not found'}</h1><p>{route?.subtitle || 'Use one of the four workspaces to return to your analysis.'}</p></div>{location.pathname === '/overview' && pinned && <button className="primary" onClick={() => workspace('/planning', 'forecast')}>Inspect forecast</button>}</div>
       {knownTabs.length > 0 && <nav className="tabs" aria-label="Workspace tabs">{knownTabs.map(([id, title]) => <a key={id} href={'?' + new URLSearchParams([...params.entries()].filter(([k]) => !['tab', 'page'].includes(k)).concat([['tab', id]])).toString()} aria-current={tab === id ? 'page' : undefined} onClick={e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return; e.preventDefault(); changeQuery({ tab: id, page: null }); }}>{title}</a>)}</nav>}
+      {scopeNotice && <div className="notice" role="status">What-if and Procurement are not included in this release. Showing Forecast.<button onClick={() => setScopeNotice(false)}>Dismiss notice</button></div>}
       {!!invalidTab && <div className="notice" role="status">Unknown tab “{requestedTab}”. Showing {knownTabs[0][1]}.</div>}
-      <Status {...run}>{pinned && route && <div className="workspace-content">{route.path === '/overview' ? <Overview params={params} openEvidence={(id, element) => open('evidence', element, id)}/> : route.path === '/demand' && tab === 'explorer' ? <Demand params={params} openEvidence={(id, element) => open('evidence', element, id)}/> : route.path === '/demand' && tab === 'drivers' ? <Drivers params={params}/> : route.path === '/demand' && tab === 'lifecycle' ? <Lifecycle params={params} openEvidence={(id, element) => open('evidence', element, id)}/> : route.path === '/demand' && tab === 'stockouts' ? <Stockouts params={params} openEvidence={(id, element) => open('evidence', element, id)}/> : route.path === '/planning' && tab === 'forecast' ? <Forecast params={params} manifest={run.data!}/> : route.path === '/planning' && tab === 'accuracy' ? <Accuracy params={params} manifest={run.data!}/> : route.path === '/evidence' ? <Evidence params={params} tab={tab} openEvidence={(id, element) => open('evidence', element, id)}/> : route.path === '/planning' && tab === 'scenarios' ? <Scenarios key={params.get('run_id')} params={params}/> : route.path === '/planning' && tab === 'procurement' ? <Procurement key={params.get('run_id')} params={params}/> : <Unavailable tab={tab}/>}</div>}</Status>
+      <Status {...run}>{pinned && route && <div className="workspace-content">{route.path === '/overview' ? <Overview params={params} openEvidence={(id, element) => open('evidence', element, id)}/> : route.path === '/demand' && tab === 'explorer' ? <Demand params={params} openEvidence={(id, element) => open('evidence', element, id)}/> : route.path === '/demand' && tab === 'drivers' ? <Drivers params={params}/> : route.path === '/demand' && tab === 'lifecycle' ? <Lifecycle params={params} openEvidence={(id, element) => open('evidence', element, id)}/> : route.path === '/demand' && tab === 'stockouts' ? <Stockouts params={params} openEvidence={(id, element) => open('evidence', element, id)}/> : route.path === '/planning' && tab === 'forecast' ? <Forecast params={params} manifest={run.data!}/> : route.path === '/planning' && tab === 'accuracy' ? <Accuracy params={params} manifest={run.data!}/> : route.path === '/evidence' ? <Evidence params={params} tab={tab} openEvidence={(id, element) => open('evidence', element, id)}/> : <Unavailable tab={tab}/>}</div>}</Status>
       {!route && <div className="empty"><PanelLeftClose size={32}/><button onClick={() => workspace('/overview')}>Return to Overview</button></div>}
       <footer>CELERIS <span>Saved-run evidence · No automatic model promotion</span></footer>
     </main></div>
