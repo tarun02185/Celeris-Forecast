@@ -11,3 +11,8 @@ dist/
 docs/
 *.zip
 *.pdf
+AGENTS.md
+EXPERIMENTS.md
+UI-UX-AUDIT.md
+UI-UX-PLAN.md
+ui/THIRD_PARTY.md

@@ -1,4 +1,4 @@
-﻿# Celeris demand dashboard
+# Celeris demand dashboard
 
 Celeris cleans the supplied sales data, forecasts monthly demand and shows the results in a local dashboard.
 
@@ -6,7 +6,7 @@ The submission contains the original dataset ZIP and problem statement PDF, Pyth
 
 Three model implementations are included:
 
-- **B2:** a seasonal demand baseline.
+- **B2:** a recent 12-month mean baseline with documented fallbacks.
 - **C_25:** a blend of 75% B2 and 25% CatBoost MAE predictions, combined before rounding.
 - **CatBoost Tweedie 1.5:** the selected model used by the dashboard and final submission CSV.
 
