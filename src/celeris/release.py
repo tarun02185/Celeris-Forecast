@@ -109,7 +109,7 @@ def _source_allowed(name):
             and not any(part.startswith(".env") for part in path.parts))
 
 
-def _source_snapshot(source):
+def _source_snapshot(source, *, exclude_planning=False, runtime_only=False):
     source = Path(source).resolve()
     command = ["git", "-c", f"safe.directory={source.as_posix()}", "-C", str(source)]
 
@@ -127,6 +127,11 @@ def _source_snapshot(source):
             if entry.isdir():
                 continue
             name = _safe_name(entry.name)
+            if exclude_planning and name in {"EXPERIMENTS.md", "UI-UX-PLAN.md", "UI-UX-AUDIT.md"}:
+                continue
+            if runtime_only and (name.startswith(("tests/", "ui/tests/"))
+                                 or name in {"AGENTS.md", ".gitignore", "ui/playwright.config.ts"}):
+                continue
             if not entry.isfile() or not _source_allowed(name):
                 raise ValueError(f"Unsupported tracked source entry: {name}")
             files[name] = archive.extractfile(entry).read()

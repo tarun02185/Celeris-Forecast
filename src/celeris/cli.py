@@ -117,6 +117,24 @@ def main():
     replay = sub.add_parser('verify-production', help='Replay the saved production model and full submission')
     replay.add_argument('--output', type=Path, default=Path('outputs'))
     replay.add_argument('--run-id', required=True)
+    stage = sub.add_parser('stage-release', help='Prepare a reviewable production release directory without creating a ZIP')
+    stage.add_argument('--output', type=Path, default=Path('outputs'))
+    stage.add_argument('--source', type=Path, default=Path('.'))
+    stage.add_argument('--destination', type=Path, required=True)
+    stage.add_argument('--run-id', required=True)
+    stage.add_argument('--runbook', type=Path, required=True)
+    stage.add_argument('--comparison-run', action='append', default=[])
+    stage.add_argument('--evidence', action='append', default=[], metavar='anomalies/ID')
+    verify_release = sub.add_parser('verify-release', help='Verify a staged production release and replay its model')
+    verify_release.add_argument('directory', type=Path)
+    package_release = sub.add_parser('package-release', help='Create a new ZIP from a reviewed production release')
+    package_release.add_argument('staging', type=Path)
+    package_release.add_argument('--destination', type=Path, required=True)
+    verify_release_archive = sub.add_parser('verify-release-archive', help='Verify all production archive contents and model replay')
+    verify_release_archive.add_argument('package', type=Path)
+    restore_release = sub.add_parser('restore-release', help='Verify and restore a production release into a new directory')
+    restore_release.add_argument('package', type=Path)
+    restore_release.add_argument('--destination', type=Path, required=True)
     serve = sub.add_parser("serve", help="Start local analytics and isolated planning jobs")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
@@ -217,6 +235,22 @@ def main():
     elif args.command == 'package-run':
         from .release import package_run
         print(json.dumps(package_run(args.output, args.destination, args.source, args.run_id, evidence=args.evidence), indent=2))
+    elif args.command == 'stage-release':
+        from .production_release import stage_release
+        print(json.dumps(stage_release(args.output, args.destination, args.source, args.run_id, args.runbook,
+            comparison_runs=args.comparison_run, analytical_evidence=args.evidence), indent=2))
+    elif args.command == 'verify-release':
+        from .production_release import verify_release
+        print(json.dumps(verify_release(args.directory), indent=2))
+    elif args.command == 'package-release':
+        from .production_release import package_release
+        print(json.dumps(package_release(args.staging, args.destination), indent=2))
+    elif args.command == 'verify-release-archive':
+        from .production_release import verify_release_archive
+        print(json.dumps(verify_release_archive(args.package), indent=2))
+    elif args.command == 'restore-release':
+        from .production_release import restore_release
+        print(json.dumps(restore_release(args.package, args.destination), indent=2))
     elif args.command == 'verify-package':
         from .release import verify_package
         print(json.dumps(verify_package(args.package), indent=2))

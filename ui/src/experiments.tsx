@@ -26,12 +26,12 @@ export function Experiments({ params }: { params: URLSearchParams }) {
     changeQuery({ experiment_kind: chosen?.kind || null, experiment_id: chosen?.bundle_id || null,
       experiment_sha256: chosen?.manifest_sha256 || null, experiment_model: null, experiment_page: null });
   }
-  return <Panel title="Saved development experiments" note="Read-only comparisons Â· Selecting a candidate never changes the forecast">
-    <p>These experiments reuse overlapping development folds. They are separate from B2â€™s frozen final evaluation and provide no new independent holdout score.</p>
+  return <Panel title="Saved development experiments" note="Read-only comparisons · Selecting a candidate never changes the forecast">
+    <p>These experiments reuse overlapping development folds. They are separate from B2’s frozen final evaluation and provide no new independent holdout score.</p>
     <Status {...catalogue}>{catalogue.data && <>
       <label>Experiment bundle<select aria-label="Experiment bundle" value={selected ? `${kind}/${id}` : ''} onChange={event => choose(event.target.value)}>
         <option value="">Choose verified evidence</option>
-        {bundles.map(row => <option key={`${row.kind}/${row.bundle_id}`} value={`${row.kind}/${row.bundle_id}`}>{row.label} Â· {row.bundle_id}</option>)}
+        {bundles.map(row => <option key={`${row.kind}/${row.bundle_id}`} value={`${row.kind}/${row.bundle_id}`}>{row.label} · {row.bundle_id}</option>)}
       </select></label>
       {!bundles.length && <p>No verified experiment bundles are registered in this workspace.</p>}
       {!!catalogue.data.unavailable.length && <p role="alert">Some registered evidence is unavailable. Its verification identity could not be confirmed.</p>}
@@ -45,7 +45,7 @@ export function Experiments({ params }: { params: URLSearchParams }) {
         <label>Experiment origin<select aria-label="Experiment origin" value={origin} onChange={e => changeQuery({ experiment_origin: e.target.value || null, experiment_page: null })}><option value="">Both folds pooled</option><option value="2022-12">December 2022</option><option value="2023-08">August 2023</option></select></label>
         <label>Experiment grouping<select aria-label="Experiment grouping" value={group} onChange={e => changeQuery({ experiment_group: e.target.value, experiment_page: null })}>{['overall', 'horizon', 'horizon_band', 'family', 'region', 'demand_pattern'].map(g => <option key={g} value={g}>{g.replaceAll('_', ' ')}</option>)}</select></label>
       </div>
-      <p>{number(result.prediction_rows)} prediction rows Â· {number(result.scored_rows)} scored Â· {number(result.unscored_rows)} unscored in this selection. Counts include each selected model; each full-population candidate has 108,452 rows, including 87,447 scored labels.</p>
+      <p>{number(result.prediction_rows)} prediction rows · {number(result.scored_rows)} scored · {number(result.unscored_rows)} unscored in this selection. Counts include each selected model; each full-population candidate has 108,452 rows, including 87,447 scored labels.</p>
       {!result.metrics.length ? <p>No development predictions match this selection. Failed and skipped candidates have no scored predictions.</p> : <DataTable caption="Saved experiment metrics" rows={result.metrics} columns={[
         { key: 'model_id', label: 'Model' }, ...(group === 'overall' ? [] : [{ key: group, label: group.replaceAll('_', ' ') }]),
         { key: 'wape', label: 'WAPE', numeric: true, render: r => percent(r.wape) }, { key: 'bias', label: 'Signed bias', numeric: true, render: r => percent(r.bias) },
