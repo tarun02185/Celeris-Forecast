@@ -1,20 +1,13 @@
 """Shared lifecycle and short-history constraints for the retained models."""
 import json
 import logging
-import time
 
 import numpy as np
-import pandas as pd
 
 from .forecast import validate_lifecycle
-from .training import (CATEGORICAL_FEATURES, FEATURES, LABEL_POLICY, TemporalExamples,
-                       feature_dictionary, feature_matrix, frame_hash)
+from .training import LABEL_POLICY, feature_matrix
 
 LOGGER = logging.getLogger(__name__)
-
-
-
-
 
 
 def constrained_prediction(model, features, baseline, master, model_id="TW15_PRODUCTION", numeric_features=None):
@@ -44,5 +37,3 @@ def constrained_prediction(model, features, baseline, master, model_id="TW15_PRO
     result["clipped"] = use_model & result.raw_prediction.lt(0)
     validate_lifecycle(result.rename(columns={"target_month": "month", "prediction": "point"}), master)
     return result.drop(columns=["observed_count_12"])
-
-

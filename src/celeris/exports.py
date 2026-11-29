@@ -77,7 +77,7 @@ def analytical_frame(kind, source, manifest, filters, model_id=None, origin=None
     return rows, consumed
 
 
-def export_package(kind, rows, source, manifest, filters, view_filters, consumed, detection=None, interval=None, joint_path=None, final=None):
+def export_package(kind, rows, source, manifest, filters, view_filters, consumed, detection=None):
     csv = rows.copy()
     for column in csv:
         if pd.api.types.is_datetime64_any_dtype(csv[column]):
@@ -97,18 +97,6 @@ def export_package(kind, rows, source, manifest, filters, view_filters, consumed
     if detection:
         metadata["detection_manifest_sha256"] = detection["manifest_sha256"]
         metadata["detection_artifact_hashes"] = detection["artifact_hashes"]
-    if interval:
-        metadata['interval_comparison_id'] = interval['interval_comparison_id']
-        metadata['interval_manifest_sha256'] = interval['manifest_sha256']
-        metadata['interval_artifact_hashes'] = interval['artifact_hashes']
-        metadata['interval_policy'] = interval['policy']
-        metadata['global_interval_decision'] = interval['global_decision']
-    if joint_path:
-        metadata.update(joint_path)
-    if final:
-        metadata['final_policy'] = final['policy']
-        metadata['global_final_summary'] = final['summary']
-        metadata['final_decision'] = final['decision']
     content = BytesIO()
     with ZipFile(content, "w", compression=ZIP_DEFLATED, compresslevel=1) as archive:
         for name, value in [(kind + ".csv", data), ("metadata.json", json.dumps(metadata, indent=2, sort_keys=True, allow_nan=False).encode("utf-8") + b"\n")]:

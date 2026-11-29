@@ -1,5 +1,4 @@
 """Run-pinned analytics and isolated local planning jobs. No model fits in handlers."""
-from contextlib import asynccontextmanager
 import json
 from pathlib import Path
 from typing import Annotated, Literal
@@ -113,23 +112,6 @@ def create_app(output=Path("outputs"), ui_directory=None):
                 'default_policy': 'Resolve the active pointer once, then pin the run in the URL. Selection does not activate a run.'}
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     @app.get("/api/filters")
     def filter_options(selected: Run, filters: Scope):
         _, manifest = selected
@@ -223,10 +205,6 @@ def create_app(output=Path("outputs"), ui_directory=None):
             rows = records(db.execute("SELECT * FROM backtest_prediction WHERE run_id=?" + clause +
                 " ORDER BY model_id,origin_month,target_month,sku_id,region LIMIT ? OFFSET ?", [manifest["run_id"], *params, limit, offset]))
         return {"run_id": manifest["run_id"], "total": total, "rows": rows}
-
-
-
-
 
 
     @app.get("/api/prices")
@@ -526,9 +504,6 @@ def create_app(output=Path("outputs"), ui_directory=None):
                 "source_rows": raw_rows, "balance_equation": "Requested + carried in = shipped + backordered + lost"}
 
 
-
-
-
     def scoped_register(bundle, filters):
         register = pd.read_parquet(bundle / "anomaly_register.parquet")
         if any(filters.model_dump().values()):
@@ -634,7 +609,7 @@ def create_app(output=Path("outputs"), ui_directory=None):
         if kind not in EXPORT_KINDS:
             raise HTTPException(404, "Unknown analytical export")
         source, manifest = selected
-        detection, interval, joint_path, final, view = None, None, None, None, {}
+        detection, view = None, {}
         try:
             if kind == 'reconciliation':
                 _, aggregates, _, _, consumed = reconcile_selection(source, manifest, filters)
@@ -662,7 +637,7 @@ def create_app(output=Path("outputs"), ui_directory=None):
                     view = {k: v for k, v in {"model_id": model_id, "origin": origin}.items() if v}
                 if kind == "metrics":
                     view["group_by"] = group_by
-            return export_package(kind, rows, source, manifest, filters, view, consumed, detection, interval, joint_path, final)
+            return export_package(kind, rows, source, manifest, filters, view, consumed, detection)
         except (OSError, ValueError, KeyError, AssertionError) as error:
             raise HTTPException(409, str(error))
 
@@ -698,9 +673,6 @@ def create_app(output=Path("outputs"), ui_directory=None):
         if target.parent != path or not target.is_file() or file_hash(target) != artifact["sha256"]:
             raise HTTPException(409, "Artifact integrity failure")
         return FileResponse(target, filename=target.name, headers={"X-Celeris-Run": manifest["run_id"], "X-Export-Scope": "full_run"})
-
-
-
 
 
     if ui_directory is not None:
