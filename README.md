@@ -10,6 +10,7 @@ Use the original seven-file input ZIP, Python 3.12 and the committed lockfile. I
 ./.venv/Scripts/python.exe -m celeris.cli feature-benchmark --input "student_data (6)ee1afb6.zip" --run-id ORIGINAL_M1_RUN_ID
 # Pass the new M1F run ID printed above (IDs differ between machines):
 ./.venv/Scripts/python.exe -m celeris.cli challenger-benchmark --input "student_data (6)ee1afb6.zip" --run-id M1F_RUN_ID
+./.venv/Scripts/python.exe -m celeris.cli verify-challengers outputs/challengers/BUNDLE_ID
 ./.venv/Scripts/python.exe -m pytest -q
 ```
 

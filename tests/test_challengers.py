@@ -13,6 +13,16 @@ from celeris.training import CATEGORICAL_FEATURES, TemporalExamples, feature_mat
 from test_repairs_prices_backtest import temporal_frames
 
 
+def test_protocol_rejects_changed_selection_budget(tmp_path):
+    import json
+    policy = load_protocol("config/challenger_protocol.json")
+    policy["selection"]["minimum_relative_pooled_gain"] = 0
+    path = tmp_path/"protocol.json"
+    path.write_text(json.dumps(policy))
+    with pytest.raises(ValueError, match="protocol"):
+        load_protocol(path)
+
+
 def test_long_seasonal_and_group_features_preserve_unknowns():
     months = pd.date_range("2021-01", "2022-12", freq="MS")
     a = pd.DataFrame({"month": months, "sku_id": "A", "region": "India", "target_value": 10., "training_eligible": True})
@@ -142,3 +152,64 @@ def test_selection_requires_both_folds_and_exact_population(temporal_frames):
     assert selected is None and not gates.passed.all()
     with pytest.raises(ValueError, match="population"):
         select_challenger(pd.concat([base, candidate.iloc[1:]]), tables["origin_feature"], protocol)
+
+
+def test_complete_bundle_replays_models_and_preserves_sources(temporal_frames, tmp_path, monkeypatch):
+    """Tiny seven-file replay covers orchestration; reduced fit budget is fixture-only."""
+    pytest.importorskip("lightgbm")
+    import json
+    from zipfile import ZipFile
+    import celeris.challengers as experiments
+    import celeris.finalization as finalization
+    import celeris.training as training
+    from celeris.challenger_review import verify_challengers
+    from celeris.contracts import PipelineConfig
+    from celeris.feature_benchmark import benchmark_features
+    from celeris.pipeline import run_pipeline
+    from celeris.storage import file_hash
+
+    frames = copy.deepcopy(temporal_frames)
+    identity = frames["train"].iloc[0].to_dict()
+    frames["test"] = pd.DataFrame([{**{k: identity[k] for k in ["Product_Family", "Business_Unit", "SKU_ID", "SKU_Description", "Customer_Name", "Sales_Channel", "Region"]},
+        "Date": d.strftime("%Y-%m"), "Year": str(d.year), "Month": str(d.month)} for d in pd.date_range("2026-11", "2028-05", freq="MS")])
+    frames["sample_submission"] = frames["test"][["Date", "SKU_ID", "Region"]].head(1).assign(Units_Sold_Forecast=10)
+    frames["macro_indicators"] = pd.DataFrame({"Date": ["2022-01"], "Year": ["2022"], "Month": ["1"], "ISM_Manufacturing_PMI": ["50"]})
+    archive = tmp_path/"input.zip"
+    with ZipFile(archive, "w") as zipped:
+        for name, data in frames.items():
+            zipped.writestr(name+".csv", data.to_csv(index=False))
+    output = tmp_path/"outputs"
+    source, _ = run_pipeline(archive, output, PipelineConfig(expected_test_rows=19, evaluate_baselines=True, evaluate_m1=True, model_iterations=3))
+    enriched = benchmark_features(archive, output, source.name)
+    protected = experiments.protected_hashes(output)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Final evaluation/refit forbidden in experiments")
+    monkeypatch.setattr(finalization, "evaluate_final", forbidden)
+    monkeypatch.setattr(finalization, "refit_final", forbidden)
+    original_snapshot = training.snapshot
+    def safe_snapshot(frames, origin, *args, **kwargs):
+        assert pd.Timestamp(origin) <= pd.Timestamp("2023-08")
+        return original_snapshot(frames, origin, *args, **kwargs)
+    monkeypatch.setattr(training, "snapshot", safe_snapshot)
+    original_fit = experiments.fit_model
+    def tiny_fit(directory, stem, roles, numeric, engine, settings, **kwargs):
+        return original_fit(directory, stem, roles, numeric, engine, settings | {"iterations": 3}, **kwargs)
+    monkeypatch.setattr(experiments, "fit_model", tiny_fit)
+    bundle = experiments.benchmark_challengers(archive, output, enriched.name)
+    assert experiments.protected_hashes(output) == protected
+    verified = verify_challengers(bundle)
+    assert verified["status"] == "valid" and verified["activation"] == "none"
+    assert {"A0", "A_LONG", "A_GROUP", "A_SEASON", "A_ALL", "A_MACRO", "B_L1_15", "B_TW_31", "C_25", "C_50", "C_75"}.issubset(verified["models"])
+    # A rehashed fabricated selection still cannot pass semantic verification.
+    summary_path = bundle/"summary.json"
+    summary = json.loads(summary_path.read_text())
+    summary["selected_challenger"] = "NOT_A_MODEL"
+    summary_path.write_text(json.dumps(summary))
+    manifest_path = bundle/"manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    for artifact in manifest["artifacts"]:
+        if artifact["relative_path"] == "summary.json":
+            artifact["sha256"] = file_hash(summary_path)
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="selection"):
+        verify_challengers(bundle)

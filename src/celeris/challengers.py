@@ -1,5 +1,6 @@
 """Development-only controlled challengers. Never activate, refit final, or score holdout."""
 from datetime import datetime, timezone
+from hashlib import sha256
 import importlib.metadata
 import json
 import logging
@@ -22,12 +23,13 @@ from .training import NUMERIC_FEATURES, feature_matrix
 
 LOGGER = logging.getLogger(__name__)
 ROLES = ("refit", "inner_fit", "inner_validation")
+PROTOCOL_DIGEST = "cbb730c380cbb3cfe847b2b9ab38a12044ed4664f1a457c4e6b18ad035ad5d9f"
 
 
 def load_protocol(path):
     policy = json.loads(Path(path).read_text(encoding="utf-8"))
-    canonical = json.loads((Path(__file__).parents[2] / "config/challenger_protocol.json").read_text(encoding="utf-8"))
-    if policy != canonical or policy["version"] != 1:
+    digest = sha256(json.dumps(policy, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if digest != PROTOCOL_DIGEST or policy["version"] != 1:
         raise ValueError("Unsupported challenger protocol; declare changes separately")
     return policy
 

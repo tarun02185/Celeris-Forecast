@@ -34,6 +34,8 @@ def main():
     challengers.add_argument("--output", type=Path, default=Path("outputs"))
     challengers.add_argument("--run-id", help="Completed M1F source; defaults to protocol source")
     challengers.add_argument("--protocol", type=Path, default=Path("config/challenger_protocol.json"))
+    verify_challengers = sub.add_parser("verify-challengers", help="Verify bundle hashes, matched scores and full saved model inference")
+    verify_challengers.add_argument("bundle", type=Path)
     intermittent = sub.add_parser("intermittent-benchmark", help="Compare fixed M2 TSB in a separate bundle; do not activate")
     intermittent.add_argument("--input", type=Path, required=True)
     intermittent.add_argument("--output", type=Path, default=Path("outputs"))
@@ -119,6 +121,9 @@ def main():
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .feature_benchmark import benchmark_features
         print(json.dumps({"run_path": str(benchmark_features(args.input, args.output, args.run_id))}, indent=2))
+    elif args.command == "verify-challengers":
+        from .challenger_review import verify_challengers
+        print(json.dumps(verify_challengers(args.bundle), indent=2))
     elif args.command == "challenger-benchmark":
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .challengers import benchmark_challengers
