@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Popover } from './popover';
 import type { ECharts } from 'echarts/core';
 import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from 'lucide-react';
 import { apiUrl, changeQuery, fields, filters, month, number, useApi, useLocation, type Filter, type Row } from './state';
@@ -27,7 +28,7 @@ export function Pager({ total, page, size = 20 }: { total: number; page: number;
 function Facet({ name, options, selected, onChange }: { name: Filter; options: string[]; selected: string[]; onChange: (value: string[]) => void }) {
   const [search, setSearch] = useState('');
   const all = [...new Set([...selected, ...options])];
-  return <details className="facet"><summary>{name === 'sku' ? 'SKU' : name[0].toUpperCase() + name.slice(1)}<span>{selected.length ? `${selected.length} selected` : 'All'}</span></summary><div className="facet-menu"><label className="search"><Search size={15}/><input aria-label={`Search ${name}`} value={search} onChange={e => setSearch(e.target.value)}/></label><div className="facet-options">{all.filter(v => v.toLowerCase().includes(search.toLowerCase())).map(value => <label key={value}><input type="checkbox" checked={selected.includes(value)} onChange={() => onChange(selected.includes(value) ? selected.filter(v => v !== value) : [...selected, value])}/><span>{value}{!options.includes(value) && <small> · No matches in current scope</small>}</span></label>)}</div>{!all.length && <p>No available values.</p>}<button onClick={() => onChange([])}>Clear {name}</button></div></details>;
+  return <Popover className="facet" label={<>{name === 'sku' ? 'SKU' : name[0].toUpperCase() + name.slice(1)}<span>{selected.length ? `${selected.length} selected` : 'All'}</span></>}><div className="facet-menu"><label className="search"><Search size={15}/><input aria-label={`Search ${name}`} value={search} onChange={e => setSearch(e.target.value)}/></label><div className="facet-options">{all.filter(v => v.toLowerCase().includes(search.toLowerCase())).map(value => <label key={value}><input type="checkbox" checked={selected.includes(value)} onChange={() => onChange(selected.includes(value) ? selected.filter(v => v !== value) : [...selected, value])}/><span>{value}{!options.includes(value) && <small> · No matches in current scope</small>}</span></label>)}</div>{!all.filter(v => v.toLowerCase().includes(search.toLowerCase())).length && <p role="status">{search ? 'No values match your search.' : 'No available values.'}</p>}<button onClick={() => onChange([])}>Clear {name}</button></div></Popover>;
 }
 export function FilterBar({ params }: { params: URLSearchParams }) {
   const result = useApi(apiUrl('filters', params));

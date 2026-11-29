@@ -25,7 +25,7 @@ Requested 29 November 2026. Improve the existing Stitch light interface before i
 
 ## Checkpoint
 
-Planning recorded; baseline browser audit and implementation underway. Local detailed history remains in ignored `docs/07-Implementation-Status.md`. New experiment integration is deferred.
+Step 2 complete: shared native popovers, viewport containment, searchable empty state and keyboard/focus regressions. TypeScript/production build and all five new Edge checks pass at 1440/1024/1023/390 px. Baseline screenshots captured for all 11 workspace/tab views; chart and run work continues. Local detailed history remains in ignored `docs/07-Implementation-Status.md`. New experiment integration is deferred.
 
 ## Reproduction
 
