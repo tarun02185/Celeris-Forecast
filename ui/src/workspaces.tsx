@@ -121,18 +121,21 @@ export function Seasonal({ params }: { params: URLSearchParams }) {
 export function Overview({ params, openEvidence }: { params: URLSearchParams; openEvidence: OpenEvidence }) {
   const overview = useApi(apiUrl('overview', params));
   const selectedModel = overview.data?.selected_model || 'B1';
-  const accuracy = useApi(overview.data ? apiUrl('accuracy', params, true, { model_id: selectedModel, origin: '2023-08' }) : null);
+  const production = Boolean(overview.data?.production_refit);
+  const accuracy = useApi(overview.data && !production ? apiUrl('accuracy', params, true, { model_id: selectedModel, origin: '2023-08' }) : null);
   const exceptions = usePlannerExceptions(params);
   const metric = accuracy.data?.metrics[0];
   const expanded = params.get('panel') === 'exceptions';
   return <><Metrics items={[
     { title: '19-month point demand', value: overview.data?.forecast.length ? number(overview.data.forecast_units, true) : '—', note: `Units · ${selectedModel} saved point forecast`, action: () => workspace('/planning', 'forecast') },
     { title: 'Estimated sales value', value: money(overview.data?.forecast_revenue), note: 'USD · Supplied price-calendar assumptions' },
-    { title: 'Development WAPE', value: percent(metric?.wape), note: `${selectedModel} · Aug 2023 origin · 19 horizons`, action: () => workspace('/planning', 'accuracy') },
+    production
+      ? { title: 'Model validation', value: 'Dev only', note: 'Tweedie 1.5 · See saved experiments in Accuracy', action: () => workspace('/planning', 'accuracy') }
+      : { title: 'Development WAPE', value: percent(metric?.wape), note: `${selectedModel} · Aug 2023 origin · 19 horizons`, action: () => workspace('/planning', 'accuracy') },
     { title: 'Planner review items', value: exceptions.data ? number(exceptions.data.scope_total, true) : '—', note: 'Evidence items; findings may overlap', action: () => changeQuery({ panel: expanded ? null : 'exceptions', page: null }) },
   ]}/><Status {...overview}>{overview.data && (overview.data.history.length || overview.data.forecast.length ? <Timeline overview={overview.data}/> : <Empty/>)}</Status>
     <MixPanels params={params}/>
-    {accuracy.error && <p className="note">Development accuracy unavailable for this selection. <button onClick={accuracy.retry}>Retry accuracy</button></p>}
+    {!production && accuracy.error && <p className="note">Development accuracy unavailable for this selection. <button onClick={accuracy.retry}>Retry accuracy</button></p>}
     <PlannerExceptions params={params} result={exceptions} openEvidence={openEvidence}/><div>
       <Panel title={overview.data?.production_refit ? "An approved production refit" : overview.data?.locked_evaluation_run ? "A frozen point policy" : "A provisional planning baseline"} note="What this run can support"><div className="explanation"><Info size={22}/><p>{overview.data?.production_refit ? 'Forecasts use the fixed 130-tree Tweedie model trained through October 2026, with B1 short-history fallbacks. Validation is development-only.' : selectedModel === 'B2' ? 'Forecasts use the recent 12-month mean with documented fallbacks.' : 'Forecasts use seasonal history with documented fallbacks.'} Model comparisons do not automatically replace the submission.</p></div><dl className="facts"><div><dt>Forecast basis</dt><dd>Continuous point demand</dd></div><div><dt>Uncertainty range</dt><dd>Not yet calibrated</dd></div><div><dt>Final evaluation</dt><dd>{overview.data?.locked_evaluation_run ? 'Saved · See Accuracy' : 'Not attached to this run'}</dd></div></dl><button className="primary" onClick={() => workspace('/planning', 'forecast')}>Inspect forecast</button></Panel></div></>;
 }

@@ -7,11 +7,18 @@ test('approved production identity, complete export and development-only evidenc
   const selected = catalogue.runs.find((run: any) => run.production_refit);
   test.skip(!selected, 'No approved production artifact in this workspace');
   const run = selected.run_id;
+  const accuracyRequests: string[] = [];
+  page.on('request', request => {
+    if (request.url().includes('/api/accuracy?')) accuracyRequests.push(request.url());
+  });
   await page.goto(`/overview?run_id=${run}`);
   await expect(page.getByRole('heading', { name: 'An approved production refit', exact: true })).toBeVisible();
   await expect(page.getByText('Units · TW15_PRODUCTION saved point forecast', { exact: true })).toBeVisible();
+  await expect(page.getByText('Tweedie 1.5 · See saved experiments in Accuracy', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry accuracy', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Show data table', exact: true }).click();
   await expect(page.getByRole('columnheader', { name: 'TW15_PRODUCTION point', exact: true })).toBeVisible();
+  expect(accuracyRequests).toEqual([]);
   await page.goto(`/planning?run_id=${run}&tab=forecast&region=India`);
   await expect(page.getByText('TW15_PRODUCTION production refit point forecast.', { exact: true })).toBeVisible();
   const href = await page.getByRole('link', { name: /Full submission/ }).getAttribute('href');
