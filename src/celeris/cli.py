@@ -47,6 +47,10 @@ def main():
     objective_verify = sub.add_parser("verify-objectives", help="Independently replay v2 models, populations, metrics and gates")
     objective_verify.add_argument("bundle", type=Path)
     objective_verify.add_argument("--output", type=Path, default=Path("outputs"))
+    register_evidence = sub.add_parser("register-experiment", help="Independently verify and register saved comparison evidence for read-only UI access")
+    register_evidence.add_argument("kind", choices=["challengers", "objective_experiments"])
+    register_evidence.add_argument("bundle_id")
+    register_evidence.add_argument("--output", type=Path, default=Path("outputs"))
     intermittent = sub.add_parser("intermittent-benchmark", help="Compare fixed M2 TSB in a separate bundle; do not activate")
     intermittent.add_argument("--input", type=Path, required=True)
     intermittent.add_argument("--output", type=Path, default=Path("outputs"))
@@ -141,6 +145,9 @@ def main():
     elif args.command == "freeze-objectives":
         from .objective_protocol import freeze_objectives
         print(json.dumps({"freeze_path": str(freeze_objectives(args.output))}, indent=2))
+    elif args.command == "register-experiment":
+        from .experiment_evidence import register_experiment
+        print(json.dumps({"receipt_path": str(register_experiment(args.output, args.kind, args.bundle_id))}, indent=2))
     elif args.command == "objective-benchmark":
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .objective_benchmark import benchmark_objectives

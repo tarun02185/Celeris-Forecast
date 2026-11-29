@@ -28,6 +28,7 @@ export function changeQuery(values: Record<string, string | string[] | null>, re
   const runChanged = 'run_id' in values && values.run_id !== url.searchParams.get('run_id') && (url.searchParams.has('run_id') || values.run_id === null);
   if (runChanged || filters.some(key => key in values)) url.searchParams.delete('reconciliation_page');
   if (runChanged || filters.some(key => key in values)) url.searchParams.delete('final_page');
+  if (runChanged || filters.some(key => key in values)) url.searchParams.delete('experiment_page');
   if (runChanged || 'origin' in values || filters.some(key => key in values)) url.searchParams.delete('interval_page');
   if (runChanged || 'origin' in values || filters.some(key => key in values)) url.searchParams.delete('joint_path_page');
   if (runChanged || 'event_population' in values || filters.some(key => key in values)) url.searchParams.delete('event_page');
@@ -38,6 +39,7 @@ export function changeQuery(values: Record<string, string | string[] | null>, re
     url.searchParams.delete('scenario_id');
     url.searchParams.delete('procurement_review_id');
     url.searchParams.delete('event_calendar_id');
+    for (const key of ['experiment_kind', 'experiment_id', 'experiment_sha256', 'experiment_model', 'experiment_page']) url.searchParams.delete(key);
   }
   for (const [key, value] of Object.entries(values)) {
     url.searchParams.delete(key);

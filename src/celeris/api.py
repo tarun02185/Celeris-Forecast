@@ -1041,6 +1041,46 @@ def create_app(output=Path("outputs"), ui_directory=None):
             raise HTTPException(409, "Artifact integrity failure")
         return FileResponse(target, filename=target.name, headers={"X-Celeris-Run": manifest["run_id"], "X-Export-Scope": "full_run"})
 
+    @app.get("/api/experiments")
+    def experiments(selected: Run):
+        from .experiment_evidence import inventory
+        return {"run_id": selected[1]["run_id"], **inventory(output)}
+
+    def experiment_selection(selected, kind, bundle_id, manifest_sha256, filters, model_id, origin, group_by):
+        from .experiment_evidence import evidence
+        try:
+            return evidence(output, selected, kind, bundle_id, manifest_sha256, filters,
+                model=model_id, origin=origin, group=group_by)
+        except FileNotFoundError as error:
+            raise HTTPException(404, str(error))
+        except (OSError, ValueError, KeyError, AssertionError, TypeError) as error:
+            raise HTTPException(409, str(error))
+
+    @app.get("/api/experiments/{kind}/{bundle_id}")
+    def experiment_detail(kind: str, bundle_id: str, selected: Run, filters: Scope, manifest_sha256: str,
+            model_id: str | None = None, origin: Literal["2022-12", "2023-08"] | None = None,
+            group_by: Literal["overall", "horizon", "horizon_band", "family", "region", "demand_pattern"] = "overall",
+            offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200)):
+        metadata, metrics, predictions, gates = experiment_selection(selected, kind, bundle_id,
+            manifest_sha256, filters, model_id, origin, group_by)
+        def values(frame):
+            return json.loads(frame.to_json(orient="records", date_format="iso"))
+        return {**metadata, "metrics": values(metrics), "global_gates": values(gates),
+            "rows": values(predictions.iloc[offset:offset + limit]), "offset": offset, "limit": limit,
+            "total": len(predictions)}
+
+    @app.get("/api/experiments/{kind}/{bundle_id}/export")
+    def experiment_export(kind: str, bundle_id: str, selected: Run, filters: Scope, manifest_sha256: str,
+            model_id: str | None = None, origin: Literal["2022-12", "2023-08"] | None = None,
+            group_by: Literal["overall", "horizon", "horizon_band", "family", "region", "demand_pattern"] = "overall"):
+        from .experiment_evidence import evidence_zip
+        metadata, metrics, predictions, gates = experiment_selection(selected, kind, bundle_id,
+            manifest_sha256, filters, model_id, origin, group_by)
+        return Response(evidence_zip(metadata, metrics, predictions, gates), media_type="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="development_{bundle_id}.zip"',
+            "X-Celeris-Run": selected[1]["run_id"], "X-Experiment-Bundle": bundle_id,
+            "X-Experiment-Manifest": manifest_sha256, "X-Export-Rows": str(len(predictions))})
+
     if ui_directory is not None:
         ui = Path(ui_directory).resolve()
         if not (ui / "index.html").is_file():

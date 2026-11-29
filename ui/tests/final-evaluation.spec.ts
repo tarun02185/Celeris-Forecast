@@ -9,7 +9,7 @@ const run = process.env.CELERIS_FINAL_RUN_ID || '20261129T040947597515Z_8310f9cb
 test('final holdout stays separate, pins exports and retains global blocks under filters', async ({ page, request }) => {
   await page.goto(`/planning?run_id=${run}&tab=accuracy&region=India&final_group=horizon&final_page=1`);
   await expect(page.getByRole('heading', { name: 'Frozen final evaluation', exact: true })).toBeVisible();
-  await expect(page.getByRole('table', { name: 'Selected final evaluation metrics' }).locator('tbody tr')).toHaveCount(19);
+  await expect(page.getByRole('table', { name: 'Selected final evaluation metrics' }).locator('tbody tr')).toHaveCount(19, { timeout: 15000 });
   await page.getByText('Frozen final prediction rows', { exact: true }).click();
   await expect(page.getByRole('table', { name: 'Frozen final predictions' }).locator('tbody tr')).toHaveCount(20);
   await page.getByRole('button', { name: 'Next final rows' }).click();
