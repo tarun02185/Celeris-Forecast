@@ -113,8 +113,11 @@ def build_event_calendar(output, run_id=None):
     if 'B1' not in set(predictions.model_id):
         raise ValueError('Event calendar requires the original B1 development population')
     leaves, _ = load_leaves(source, parent)
-    if not leaves.model_id.eq('B1').all():
-        raise ValueError('Event calendar currently supports the saved B1 forecast only')
+    current_model = set(leaves.model_id)
+    frozen_b2 = (current_model == {'B2'} and parent.get('checkpoint') == 'frozen_point_refit'
+                 and parent.get('selected_model') == 'B2')
+    if current_model != {'B1'} and not frozen_b2:
+        raise ValueError('Event calendar requires saved B1 or frozen B2 forecast leaves')
     populations = [(value, pd.Timestamp(value), predictions.loc[
         predictions.model_id.eq('B1') & predictions.origin_month.eq(pd.Timestamp(value))].rename(columns={'target_month': 'month'})[MEMBERS])
         for value in DEVELOPMENT_ORIGINS]
@@ -137,6 +140,7 @@ def build_event_calendar(output, run_id=None):
     for name, frames in [('calendar_events', registers), ('calendar_matches', matched), ('calendar_population', members)]:
         pd.concat(frames, ignore_index=True).to_parquet(stage / BUNDLE_FILES[name], index=False)
     summary = {'source_run_id': parent['run_id'], 'policy': POLICY, 'folds': records(pd.DataFrame(folds)),
+        'forecast_model': next(iter(current_model)), 'development_population_model': 'B1',
         'effect_status': 'not_fitted_or_applied', 'limitations': [
             'The supplied calendar has no demonstrated historical announcement vintage when known_from is missing.',
             'Future test-row commercial assignments are supplied assumptions; development assignments remain origin-known.',

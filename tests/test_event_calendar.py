@@ -118,6 +118,30 @@ def test_immutable_bundle_scoped_counts_and_truth_read_barrier(event_run, monkey
     assert resolve_event_calendar(root, source, parent, bundle.name)[0] == bundle
 
 
+def test_frozen_b2_calendar_preserves_context_without_reading_final_truth(event_run, monkeypatch):
+    source, parent = resolve_run(event_run, 'reference')
+    leaves = pd.read_parquet(source / 'forecast.parquet').assign(model_id='B2')
+    leaves.to_parquet(source / 'forecast.parquet', index=False)
+    next(a for a in parent['artifacts'] if a['artifact_kind'] == 'forecast')['sha256'] = file_hash(source / 'forecast.parquet')
+    write_json(source / 'manifest.json', parent)
+    with pytest.raises(ValueError, match='frozen B2'):
+        build_event_calendar(event_run, 'reference')
+    parent.update(checkpoint='frozen_point_refit', selected_model='B2')
+    write_json(source / 'manifest.json', parent)
+    original_read = pd.read_parquet
+    def guarded(path, *args, **kwargs):
+        assert 'final_evaluation' not in str(path) and 'observation.parquet' not in str(path)
+        if str(path).endswith('backtest_prediction.parquet'):
+            assert kwargs.get('columns') == PREDICTION_COLUMNS
+        return original_read(path, *args, **kwargs)
+    monkeypatch.setattr(pd, 'read_parquet', guarded)
+    bundle = build_event_calendar(event_run, 'reference')
+    summary = json.loads((bundle / 'summary.json').read_text())
+    assert summary['forecast_model'] == 'B2' and summary['development_population_model'] == 'B1'
+    assert calendar_selection(bundle, Filters())[2]['effects_applied'] is False
+    assert resolve_event_calendar(event_run, source, parent, bundle.name)[0] == bundle
+
+
 def test_api_scope_pagination_exports_missing_pin_and_integrity(event_run):
     root = event_run
     with TestClient(create_app(root)) as client:
