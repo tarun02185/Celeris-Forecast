@@ -36,6 +36,9 @@ def main():
     challengers.add_argument("--protocol", type=Path, default=Path("config/challenger_protocol.json"))
     verify_challengers = sub.add_parser("verify-challengers", help="Verify bundle hashes, matched scores and full saved model inference")
     verify_challengers.add_argument("bundle", type=Path)
+    objective_audit = sub.add_parser("objective-audit", help="Verify saved development inputs and specialization support without fitting")
+    objective_audit.add_argument("--output", type=Path, default=Path("outputs"))
+    objective_audit.add_argument("--destination", type=Path, required=True, help="New JSON receipt under outputs/objective_audits")
     intermittent = sub.add_parser("intermittent-benchmark", help="Compare fixed M2 TSB in a separate bundle; do not activate")
     intermittent.add_argument("--input", type=Path, required=True)
     intermittent.add_argument("--output", type=Path, default=Path("outputs"))
@@ -124,6 +127,9 @@ def main():
     elif args.command == "verify-challengers":
         from .challenger_review import verify_challengers
         print(json.dumps(verify_challengers(args.bundle), indent=2))
+    elif args.command == "objective-audit":
+        from .objective_preflight import audit_objective_inputs
+        print(json.dumps({"audit_path": str(audit_objective_inputs(args.output, args.destination))}, indent=2))
     elif args.command == "challenger-benchmark":
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .challengers import benchmark_challengers
