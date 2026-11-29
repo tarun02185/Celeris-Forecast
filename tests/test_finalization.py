@@ -172,6 +172,8 @@ def test_refit_preserves_originals_and_uses_prefix_history(final_fixture, monkey
     original = pd.read_parquet(source / 'backtest_prediction.parquet').drop(columns='run_id')
     copied = pd.read_parquet(result / 'backtest_prediction.parquet').drop(columns='run_id')
     pd.testing.assert_frame_equal(original, copied)
+    pd.testing.assert_frame_equal(pd.read_parquet(source / 'baseline_forecast.parquet').drop(columns='run_id'),
+                                  pd.read_parquet(result / 'baseline_forecast.parquet').drop(columns='run_id'))
     manifest = json.loads((result / 'manifest.json').read_text())
     assert manifest['selected_model'] == 'B2' and manifest['activation'] == 'inactive'
     assert manifest['locked_evaluation_run'] and manifest['release_status'] == 'incomplete_advanced_capabilities'
@@ -180,6 +182,32 @@ def test_refit_preserves_originals_and_uses_prefix_history(final_fixture, monkey
         assert zipped.read('prepared/prediction.parquet') == (frozen.parent / 'prepared/prediction.parquet').read_bytes()
     monkeypatch.setattr(final, '_frames', lambda *_: pytest.fail('Published refit may only be read'))
     assert final.refit_final(archive, output, policy) == result
+
+
+def test_legacy_refit_catalogue_correction_never_refits_or_changes_points(final_fixture, monkeypatch):
+    archive, output, policy, _, source = final_fixture
+    frozen = final.freeze_policy(output, policy)
+    final.evaluate_final(archive, output, policy)
+    prior = final.refit_final(archive, output, policy)
+    # Reproduce the first shipped catalogue in an isolated fixture.
+    shutil.copyfile(prior / 'forecast.parquet', prior / 'baseline_forecast.parquet')
+    manifest = json.loads((prior / 'manifest.json').read_text())
+    next(a for a in manifest['artifacts'] if a['artifact_kind'] == 'baseline_forecast')['sha256'] = file_hash(prior / 'baseline_forecast.parquet')
+    write_json(prior / 'manifest.json', manifest)
+    write_json(frozen.parent / 'refit.json', {'run_id': prior.name, 'manifest_sha256': file_hash(prior / 'manifest.json')})
+    before = {p: file_hash(p) for p in prior.iterdir()}
+    pointer = (output / 'active_run.json').read_bytes()
+    monkeypatch.setattr(final, '_frames', lambda *_: pytest.fail('Catalogue correction must not read raw inputs'))
+    corrected = final.repair_refit_catalogue(output, policy)
+    assert corrected != prior and all(file_hash(p) == digest for p, digest in before.items())
+    assert (output / 'active_run.json').read_bytes() == pointer
+    assert (corrected / 'submission.csv').read_bytes() == (prior / 'submission.csv').read_bytes()
+    pd.testing.assert_frame_equal(pd.read_parquet(corrected / 'forecast.parquet').drop(columns='run_id'),
+                                  pd.read_parquet(prior / 'forecast.parquet').drop(columns='run_id'))
+    pd.testing.assert_frame_equal(pd.read_parquet(corrected / 'baseline_forecast.parquet').drop(columns='run_id'),
+                                  pd.read_parquet(source / 'baseline_forecast.parquet').drop(columns='run_id'))
+    assert final.refit_final(archive, output, policy) == corrected
+    assert final.repair_refit_catalogue(output, policy) == corrected
 
 
 def test_changed_prediction_evidence_fails_on_reuse(final_fixture):

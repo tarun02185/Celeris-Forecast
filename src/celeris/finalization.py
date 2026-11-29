@@ -317,7 +317,7 @@ def refit_final(archive, output, policy_path):
     completed = (_root(output, load_policy(policy_path)) / 'refit.json').is_file()
     root, policy, frozen = _frozen(output, policy_path, archive, verify_executable=not completed)
     _verify_evaluation(root)
-    published = root / 'refit.json'
+    published = root / ('catalogue.json' if (root / 'catalogue.json').exists() else 'refit.json')
     if published.exists():
         saved = json.loads(published.read_text(encoding='utf-8'))
         path, _ = resolve_run(output, saved['run_id'])
@@ -344,7 +344,7 @@ def refit_final(archive, output, policy_path):
     validate_lifecycle(forecast, master)
     new_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '_' + uuid4().hex[:8]
     writer = RunWriter(output, new_id)
-    replaced = {'forecast', 'baseline_forecast', 'submission', 'price_schedule', 'analytics', 'model_run'}
+    replaced = {'forecast', 'submission', 'price_schedule', 'analytics', 'model_run'}
     for artifact in parent['artifacts']:
         if artifact['artifact_kind'] in replaced:
             continue
@@ -362,7 +362,6 @@ def refit_final(archive, output, policy_path):
     writer.table('final_fit_master', master)
     writer.json('final_fit_snapshot', provenance)
     writer.table('forecast', forecast)
-    writer.table('baseline_forecast', forecast)
     writer.table('price_schedule', prices)
     writer.csv('submission', submission(forecast, keys))
     writer.json('final_policy', policy)
@@ -407,4 +406,69 @@ def refit_final(archive, output, policy_path):
     validate_saved_contract(writer.stage, manifest)
     writer.publish(manifest, activate=False)
     atomic_json(published, {'run_id': new_id, 'manifest_sha256': file_hash(writer.final / 'manifest.json')})
+    return writer.final
+
+
+def repair_refit_catalogue(output, policy_path):
+    """Publish a metadata-only revision of the initial refit; never fit or score.
+
+    The first implementation replaced baseline_forecast while retaining source
+    model_run entries pointing to it. Restore that inherited comparison table.
+    """
+    root, policy, _ = _frozen(output, policy_path, verify_executable=False)
+    _verify_evaluation(root)
+    record = root / 'catalogue.json'
+    if record.exists():
+        saved = json.loads(record.read_text(encoding='utf-8'))
+        path, _ = resolve_run(output, saved['run_id'])
+        if file_hash(path / 'manifest.json') != saved['manifest_sha256']:
+            raise ValueError('Corrected catalogue manifest changed')
+        validate_run(output, path.name)
+        return path
+    saved = json.loads((root / 'refit.json').read_text(encoding='utf-8'))
+    prior, manifest = resolve_run(output, saved['run_id'])
+    if file_hash(prior / 'manifest.json') != saved['manifest_sha256']:
+        raise ValueError('Original refit manifest changed')
+    validate_run(output, prior.name)
+    source, _ = _source(output, policy)
+    original = pd.read_parquet(source / 'baseline_forecast.parquet').drop(columns='run_id')
+    current = pd.read_parquet(prior / 'baseline_forecast.parquet').drop(columns='run_id')
+    if current.equals(original):
+        return prior
+    if not current.model_id.eq('B2').all():
+        raise ValueError('Unrecognized inherited baseline catalogue mismatch')
+    with (root / 'catalogue_access.json').open('x', encoding='utf-8') as stream:
+        json.dump({'source_run_id': prior.name, 'created_at': _now()}, stream)
+    new_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '_' + uuid4().hex[:8]
+    writer = RunWriter(output, new_id)
+    for artifact in manifest['artifacts']:
+        if artifact['artifact_kind'] in {'analytics', 'baseline_forecast', 'model_run'}:
+            continue
+        src, dst = prior / artifact['relative_path'], writer.stage / artifact['relative_path']
+        if src.suffix == '.parquet':
+            table = pq.read_table(src)
+            table = table.set_column(table.column_names.index('run_id'), 'run_id', pa.array([new_id] * table.num_rows))
+            pq.write_table(table, dst)
+        else:
+            shutil.copyfile(src, dst)
+        writer.register(artifact['artifact_kind'], dst, artifact.get('row_count'))
+    writer.table('baseline_forecast', original)
+    models = pd.read_parquet(prior / 'model_run.parquet').drop(columns='run_id')
+    models['record_scope'] = np.where(models.model_id.eq('B2_final'), 'frozen_refit', 'inherited_source_run')
+    models['source_run_id'] = np.where(models.model_id.eq('B2_final'), prior.name, policy['source_run_id'])
+    writer.table('model_run', models)
+    writer.catalog()
+    correction = {'kind': 'metadata_only_no_fitting_or_scoring', 'parent_run_id': prior.name,
+                  'parent_manifest_sha256': file_hash(prior / 'manifest.json'),
+                  'reason': 'Restore inherited B1/B2 baseline table referenced by inherited model metadata; selected forecast stays exact.',
+                  'source_commit': _committed_source()['commit']}
+    updated = {**manifest, 'run_id': new_id, 'created_at': _now(), 'catalogue_correction': correction}
+    pd.testing.assert_frame_equal(pd.read_parquet(prior / 'forecast.parquet').drop(columns='run_id'),
+                                  pd.read_parquet(writer.stage / 'forecast.parquet').drop(columns='run_id'))
+    if file_hash(prior / 'submission.csv') != file_hash(writer.stage / 'submission.csv'):
+        raise ValueError('Catalogue correction changed the submission')
+    validate_artifacts(writer.stage, {'artifacts': writer.artifacts})
+    validate_saved_contract(writer.stage, updated)
+    writer.publish(updated, activate=False)
+    atomic_json(record, {'run_id': new_id, 'manifest_sha256': file_hash(writer.final / 'manifest.json')})
     return writer.final
