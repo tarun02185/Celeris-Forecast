@@ -29,6 +29,11 @@ def main():
     feature_benchmark.add_argument("--input", type=Path, required=True)
     feature_benchmark.add_argument("--output", type=Path, default=Path("outputs"))
     feature_benchmark.add_argument("--run-id")
+    challengers = sub.add_parser("challenger-benchmark", help="Run bounded development-only A/B/C challengers; never activate")
+    challengers.add_argument("--input", type=Path, required=True)
+    challengers.add_argument("--output", type=Path, default=Path("outputs"))
+    challengers.add_argument("--run-id", help="Completed M1F source; defaults to protocol source")
+    challengers.add_argument("--protocol", type=Path, default=Path("config/challenger_protocol.json"))
     intermittent = sub.add_parser("intermittent-benchmark", help="Compare fixed M2 TSB in a separate bundle; do not activate")
     intermittent.add_argument("--input", type=Path, required=True)
     intermittent.add_argument("--output", type=Path, default=Path("outputs"))
@@ -114,6 +119,10 @@ def main():
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .feature_benchmark import benchmark_features
         print(json.dumps({"run_path": str(benchmark_features(args.input, args.output, args.run_id))}, indent=2))
+    elif args.command == "challenger-benchmark":
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        from .challengers import benchmark_challengers
+        print(json.dumps({"challenger_path": str(benchmark_challengers(args.input, args.output, args.run_id, args.protocol))}, indent=2))
     elif args.command == "intermittent-benchmark":
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .intermittent import benchmark_intermittent

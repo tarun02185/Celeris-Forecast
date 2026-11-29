@@ -1,5 +1,22 @@
 # Celeris Precision Control Tower
 
+## Reproduce the controlled development experiments
+
+Use the original seven-file input ZIP, Python 3.12 and the committed lockfile. Install optional training dependencies with `uv sync --locked --group experiments` (on this workspace, uv is `.tools/bin/uv.exe`). No Colab or GPU is required. In PowerShell:
+
+```powershell
+# For a clone without saved runs, first reconstruct M1 and then M1F:
+./.venv/Scripts/python.exe -m celeris.cli pipeline --input "student_data (6)ee1afb6.zip" --model-backtest
+./.venv/Scripts/python.exe -m celeris.cli feature-benchmark --input "student_data (6)ee1afb6.zip" --run-id ORIGINAL_M1_RUN_ID
+# Pass the new M1F run ID printed above (IDs differ between machines):
+./.venv/Scripts/python.exe -m celeris.cli challenger-benchmark --input "student_data (6)ee1afb6.zip" --run-id M1F_RUN_ID
+./.venv/Scripts/python.exe -m pytest -q
+```
+
+On this existing workspace use M1F run `20261128T063047Z_378d95e8` directly: do not regenerate original runs. The challenger command writes a separate immutable `outputs/challengers/ID` bundle with models, category mappings, input features/provenance, per-model predictions, feature importance, pooled/fold/cohort metrics, fixed selection gates and `REPORT.md`. Its manifest hashes all registered artifacts. A failed execution stays under `outputs/.staging/ID` with failure/progress evidence; never treat it as complete. No active pointer, final submission or holdout evidence is modified. The initial `pipeline` command above is for a new clone and creates its own provisional active run; the challenger command never activates.
+
+The experiment protocol was committed before fitting as `ed3d3a1`. Existing M1/M1F predictions must reproduce before a challenger trains. Groups are tested separately; four LightGBM configurations use MAE/Tweedie, and only a promising LightGBM result triggers the declared horizon-band follow-up. Blends use three fixed weights. The consumed final holdout cannot be reused to select a winner; reported improvement remains development evidence. No unsupported advanced feature is enabled by a lower WAPE alone.
+
 **Development experiment work, 29 November 2026:** the bounded A/B/C matrix is predeclared in `config/challenger_protocol.json`: CatBoost feature-group ablations, optional LightGBM MAE/Tweedie challengers and fixed B2/ML blends. Use Python 3.12 and `uv sync --locked --group experiments` for the optional training dependency. Existing dependency versions are unchanged. Comparisons use only December 2022/August 2023 development populations; the consumed final holdout cannot select new models. Missing-data capabilities are on hold, DishTS stays excluded, and no experiment replaces the frozen B2 submission or active pointer. The local continuation plan is `docs/09-Performance-Experiments-Handoff.md` (ignored); this tracked protocol is the authoritative portable matrix. Implementation/results follow in a separate checkpoint.
 
 **Latest checkpoint, 29 November 2026:** the frozen B2 point policy, one-time holdout and as-of refit are complete. The reviewed run is `20261129T043541205395Z_433b6a61`, with a valid 58,219-row submission and holdout WAPE 31.79%, bias +3.68%. Open `/planning?run_id=20261129T043541205395Z_433b6a61&tab=accuracy` after starting the local UI. The original active B1 run is preserved. Production P90, unsupported event/launch/cannibalization effects and B2 uncertainty remain visibly blocked, as requested when the user confirmed no additional data are available. See the frozen-policy section below for the exact protocol and commands.
