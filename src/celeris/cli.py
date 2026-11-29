@@ -77,6 +77,14 @@ def main():
     restore_package = sub.add_parser('restore-package', help='Verify and restore a provisional package into a new directory')
     restore_package.add_argument('package', type=Path)
     restore_package.add_argument('--destination', type=Path, required=True)
+    for name, help_text in [('freeze-final-policy', 'Verify development evidence and freeze the committed B2 point policy'),
+                            ('evaluate-final', 'Score the frozen holdout once; repeated calls only verify saved results'),
+                            ('refit-final', 'Publish an inactive as-of B2 refit after the frozen evaluation')]:
+        command = sub.add_parser(name, help=help_text)
+        command.add_argument('--output', type=Path, default=Path('outputs'))
+        command.add_argument('--policy', type=Path, default=Path('config/final_policy.json'))
+        if name != 'freeze-final-policy':
+            command.add_argument('--input', type=Path, required=True)
     serve = sub.add_parser("serve", help="Start local analytics and isolated planning jobs")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
@@ -134,6 +142,13 @@ def main():
     elif args.command == 'joint-path-benchmark':
         from .joint_paths import benchmark_paths
         print(json.dumps({'comparison_path': str(benchmark_paths(args.output, args.bank_id, args.run_id, args.protocol))}, indent=2))
+    elif args.command == 'freeze-final-policy':
+        from .finalization import freeze_policy
+        print(json.dumps({'freeze_path': str(freeze_policy(args.output, args.policy))}, indent=2))
+    elif args.command in {'evaluate-final', 'refit-final'}:
+        from .finalization import evaluate_final, refit_final
+        operation = evaluate_final if args.command == 'evaluate-final' else refit_final
+        print(json.dumps({'result_path': str(operation(args.input, args.output, args.policy))}, indent=2))
     elif args.command == 'package-run':
         from .release import package_run
         print(json.dumps(package_run(args.output, args.destination, args.source, args.run_id, evidence=args.evidence), indent=2))
