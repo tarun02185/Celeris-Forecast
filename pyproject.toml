@@ -19,6 +19,9 @@ celeris = "celeris.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "httpx>=0.28,<1"]
+experiments = [
+    "lightgbm==4.6.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

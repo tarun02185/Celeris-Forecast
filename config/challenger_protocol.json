@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "protocol_id": "development_challengers_v1",
+  "source_run_id": "20261128T063047Z_378d95e8",
+  "development_origins": ["2022-12", "2023-08"],
+  "horizons": 19,
+  "seed": 42,
+  "threads": 4,
+  "catboost": {"iterations": 300, "depth": 6, "learning_rate": 0.05, "early_stopping_rounds": 30},
+  "catboost_candidates": {
+    "A0": [],
+    "A_LONG": ["long"],
+    "A_GROUP": ["group"],
+    "A_SEASON": ["season"],
+    "A_ALL": ["long", "group", "season"],
+    "A_MACRO": ["long", "group", "season", "macro"]
+  },
+  "catboost_base": "M1 features plus the existing ten M1F history interactions, without macro; compare A0 to M1 to isolate this existing group",
+  "lightgbm": {"objectives": ["regression_l1", "tweedie"], "num_leaves": [15, 31], "iterations": 300, "learning_rate": 0.05, "min_data_in_leaf": 40, "lambda_l2": 1.0, "tweedie_variance_power": 1.5, "early_stopping_rounds": 30, "features": "A_ALL; no macro", "validation_metric": "l1"},
+  "horizon_bands": [[1, 6], [7, 12], [13, 19]],
+  "band_followup": {"maximum_candidates": 1, "minimum_relative_pooled_gain": 0.01, "maximum_relative_origin_regression": 0.02, "selection": "lowest pooled WAPE among qualifying LightGBM candidates, then model ID", "iterations": "reuse the selected pooled model inner-validation iteration count for all bands; six-month inner validation cannot tune later bands"},
+  "ensemble": {"ml_weights": [0.25, 0.5, 0.75], "source": "lowest pooled development WAPE among M1, M1F and all completed A/B models; tie by model ID; same ML source across folds", "formula": "weight * continuous ML + (1-weight) * continuous B2; half-up round only after blending", "selection_bias": "Development-selected blend, not unbiased nested ensemble validation; never use consumed holdout for selection"},
+  "selection": {"minimum_relative_pooled_gain": 0.02, "maximum_relative_origin_regression": 0.01, "maximum_pooled_abs_bias_increase": 0.01, "maximum_pooled_abs_bias": 0.10, "origin_abs_bias_floor": 0.10, "maximum_origin_abs_bias_increase": 0.01, "cohort_minimum_labels": 500, "cohort_minimum_series": 30, "cohort_minimum_actual_share": 0.01, "maximum_relative_cohort_regression": 0.05, "cohort_dimensions": ["horizon_band", "family", "region", "demand_pattern"], "ranking": "lowest pooled WAPE among passing candidates, then absolute pooled bias, then model ID; otherwise no qualifying challenger", "activation": "none; user approval required to replace active submission or introduce final evaluation policy"},
+  "safety": {"holdout": "Consumed April 2025-October 2026 evaluation labels excluded from every experiment, selection and blend; never evaluate-final or refit-final", "populations": "Exact saved M1 nested example keys, labels, weights and six-month inner cutoffs; exact original B1/B2/M1/M1F outer keys, labels and masks", "constraints": "Common existing B1 short-history fallback; nonnegative outputs, lifecycle zeros, complete 19 horizons", "data_blocked_features": "on hold: event effects, launch ramps, cannibalization, production joint paths and procurement; no gate relaxation", "dishts": "permanently excluded including normalization alternatives", "macros": "Only existing M1F origin-minus-one measured-prefix policy; publication/revision vintages unavailable and assumed, not verified", "artifacts": "New immutable bundle only; source runs, B2 submission, final evaluation and active pointer unchanged"}
+}
