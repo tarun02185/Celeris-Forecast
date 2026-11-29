@@ -533,3 +533,17 @@ Verification: all **400 protected original files** remain byte-identical; both o
 
 
 Frozen execution hashes intentionally require exact source bytes, including line endings. A Git export can change LF/CRLF while leaving serving behavior intact; this does not authorize another evaluation or refit. Portable packages serve the saved evidence without requiring the original executable checkout. Synthetic finalization tests pin their own fixture source bytes so they run in either checkout, and explicitly verify that changing bytes still fails the execution freeze.
+
+
+**Frozen point-package rehearsal, 29 November 2026:** `outputs/packages/b2-frozen-point-review-v2.zip` pins source `710a06d` and reviewed B2 run `20261129T043541205395Z_433b6a61`. The v4 package contains 232 hashed payload files and five selected bundles: descriptive anomalies/drivers, event calendar, point reconciliation, a completed full-population PMI scenario and a blocked procurement review. Its SHA-256 is `aae876c576d6b28228cc8a8c7a922b6f12b90ffb99282db03320ebd030cffab1`. The registered final evidence archive includes the exact pre-truth prediction set, fitting snapshot, frozen policy, access receipt and saved holdout result.
+
+Restoration into a new directory preserves every payload hash and validates the exact 58,219-row submission. Seventeen restored API checks and eleven browser checks pass, including all four workspaces, local fonts, final metrics/exports, focus return, saved scenario/review records, event evidence and 1440/1023/390 px layouts with no JavaScript errors. The actual browser download contains 19 India horizon metrics with correct CSV hash, unchanged full-population results and capability blocks. The scenario retains all 58,219 B2 rows with zero point response; procurement remains blocked. Legacy v1 and v3 packages still verify. All 400 protected original files remain byte-identical.
+
+The rehearsal explicitly imports restored source with the existing Python 3.12 environment and builds using existing locked UI dependencies; it is not a fresh dependency-installation test. Git export converts some source/lockfile line endings but changes no dependency contents; the frozen policy's bytes are identical. The first candidate package's synthetic fixture mismatch was corrected in `710a06d` without weakening real execution hashes. The first package, every run and the one-time holdout remain unchanged. **All 322 Python tests pass against the restored source** (376.40 seconds; existing dependency deprecation warnings only). All 100 packaged source run/evidence artifacts remain unchanged as well as the 400 protected original files. Evidence: `outputs/final-package-v2-verification.json`; screenshot: `outputs/rehearsals/ui-final-package-mobile.png`.
+
+```powershell
+& ./.venv/Scripts/python.exe -m celeris.cli verify-package outputs/packages/b2-frozen-point-review-v2.zip
+& ./.venv/Scripts/python.exe -m celeris.cli restore-package outputs/packages/b2-frozen-point-review-v2.zip --destination outputs/rehearsals/b2-review-new
+```
+
+The point-forecast deliverable and saved evidence workflow are complete. Full Gate C/D remain unclaimed: the user confirmed no additional data are available and requested visible validation blocks for unsupported production P90, event effects, launch/cannibalization and B2 uncertainty. DishTS remains permanently excluded. The source workspace retains its original active B1 pointer; opening the reviewed run explicitly or restoring its package exposes the completed B2 checkpoint.
