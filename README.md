@@ -23,7 +23,7 @@ The full [problem statement](inputs/problem-statement.pdf) and [original dataset
 | Model | How it works | Development WAPE | Development bias |
 | --- | --- | ---: | ---: |
 | **Recent-average baseline** | Mean demand from the most recent 12 months, with predecessor or comparable-product fallbacks when history is limited. | 34.6044% | -5.2985% |
-| **Baseline–CatBoost blend** | 75% recent-average prediction plus 25% CatBoost prediction trained with mean absolute error. Blend continuous predictions before rounding. | 33.2236% | -6.2138% |
+| **Baseline + CatBoost blend** | 75% recent-average prediction plus 25% CatBoost prediction trained with mean absolute error. Blend continuous predictions before rounding. | 33.2236% | -6.2138% |
 | **CatBoost Tweedie 1.5 — selected** | A pooled tree model for nonnegative demand, using history, calendar, group and lifecycle features. The final fit uses 130 trees. | **31.5157%** | **-2.8116%** |
 
 The code and exported data identify these models as `B2`, `C_25` and `V2_A_TW15`. The saved final Tweedie run uses `TW15_PRODUCTION`. These are identifiers for the named models above.

@@ -65,7 +65,7 @@ def build(destination, data=ROOT / 'outputs'):
         copy(Path(data) / 'comparisons' / name, 'outputs/comparisons/' + name)
     write_json(destination / 'submission_manifest.json', {
         'format': 'celeris-compact-submission-v1', 'created_utc': datetime.now(timezone.utc).isoformat(),
-        'run_id': run.name, 'models': ['Recent-average baseline', 'Baseline–CatBoost blend', 'CatBoost Tweedie 1.5'],
+        'run_id': run.name, 'models': ['Recent-average baseline', 'Baseline + CatBoost blend', 'CatBoost Tweedie 1.5'],
         'files': inventory(destination)})
     from .submission import verify
     verify(destination)

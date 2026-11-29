@@ -121,7 +121,7 @@ export const month = (value: unknown) => value ? new Date(String(value).slice(0,
 
 export function modelName(value: string | undefined): string {
   const names: Record<string, string> = {
-    B2: 'Recent-average baseline', C_25: 'Baseline?CatBoost blend',
+    B2: 'Recent-average baseline', C_25: 'Baseline + CatBoost blend',
     V2_A_TW15: 'CatBoost Tweedie 1.5', TW15_PRODUCTION: 'CatBoost Tweedie 1.5',
   };
   return names[value || ''] || value || 'Unknown model';
