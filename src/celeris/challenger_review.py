@@ -40,7 +40,9 @@ def verify_challengers(path):
         saved = pd.read_csv(path/f"{name}.csv")
         if "origin_month" in saved:
             saved["origin_month"] = pd.to_datetime(saved.origin_month)
-        calculated = calculated.replace({None: np.nan})
+        for column in calculated:
+            if calculated[column].isna().all():
+                calculated[column] = np.nan
         pd.testing.assert_frame_equal(calculated, saved[calculated.columns], check_dtype=False, rtol=1e-9, atol=1e-9)
     for fit in fits:
         predictor = load_predictor(path, fit["stem"])
