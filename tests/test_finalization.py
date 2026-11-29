@@ -52,6 +52,11 @@ def final_fixture(tmp_path, monkeypatch, tiny_run, temporal_frames):
         'artifacts': [{'artifact_kind': 'backtest_prediction', 'relative_path': 'backtest_prediction.parquet',
                        'sha256': file_hash(benchmark / 'backtest_prediction.parquet')}]})
     policy = json.loads((final.REPOSITORY / 'config/final_policy.json').read_text())
+    # This synthetic protocol must pin its own fixture's executing files. Git
+    # exports may convert LF/CRLF; the real policy's byte hashes intentionally
+    # remain fixed to the original execution and must never be relaxed.
+    policy['frozen_implementation'] = {name: file_hash(Path(final.__file__).parent / name)
+                                       for name in policy['frozen_implementation']}
     policy.update(source_run_id=source.name, source_manifest_sha256=file_hash(source / 'manifest.json'),
                   benchmark_id='fixture', benchmark_manifest_sha256=file_hash(benchmark / 'manifest.json'),
                   archive_sha256=file_hash(archive))
@@ -61,6 +66,27 @@ def final_fixture(tmp_path, monkeypatch, tiny_run, temporal_frames):
     monkeypatch.setattr(final, 'POLICY_SHA256', file_hash(policy_path))
     monkeypatch.setattr(final, '_committed_source', lambda: {'commit': 'fixture', 'implementation': {}, 'lockfile_sha256': 'fixture'})
     return archive, output, policy_path, frames, source
+
+
+@pytest.mark.parametrize('edit', ['newline', 'code'])
+def test_frozen_source_requires_exact_bytes_even_after_export(final_fixture, tmp_path, monkeypatch, edit):
+    _, _, policy_path, *_ = final_fixture
+    policy = json.loads(policy_path.read_text())
+    copied = tmp_path / 'source'
+    copied.mkdir()
+    for name in policy['frozen_implementation']:
+        shutil.copyfile(Path(final.__file__).parent / name, copied / name)
+    monkeypatch.setattr(final, '__file__', str(copied / 'finalization.py'))
+    assert final.load_policy(policy_path) == policy
+    target = copied / 'backtest.py'
+    content = target.read_bytes()
+    if edit == 'newline':
+        content = content.replace(b'\r\n', b'\n') if b'\r\n' in content else content.replace(b'\n', b'\r\n')
+    else:
+        content += b'\nCHANGED_IMPLEMENTATION = True\n'
+    target.write_bytes(content)
+    with pytest.raises(ValueError, match='Frozen inference implementation changed'):
+        final.load_policy(policy_path)
 
 
 def test_freeze_uses_only_matched_development_tables(final_fixture, monkeypatch):
