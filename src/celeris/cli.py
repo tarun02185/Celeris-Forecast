@@ -39,6 +39,14 @@ def main():
     objective_audit = sub.add_parser("objective-audit", help="Verify saved development inputs and specialization support without fitting")
     objective_audit.add_argument("--output", type=Path, default=Path("outputs"))
     objective_audit.add_argument("--destination", type=Path, required=True, help="New JSON receipt under outputs/objective_audits")
+    objective_freeze = sub.add_parser("freeze-objectives", help="Freeze a clean committed v2 experiment without fitting")
+    objective_freeze.add_argument("--output", type=Path, default=Path("outputs"))
+    objective_run = sub.add_parser("objective-benchmark", help="Execute a frozen v2 matrix once; no activation or holdout")
+    objective_run.add_argument("--output", type=Path, default=Path("outputs"))
+    objective_run.add_argument("--freeze", type=Path, required=True)
+    objective_verify = sub.add_parser("verify-objectives", help="Independently replay v2 models, populations, metrics and gates")
+    objective_verify.add_argument("bundle", type=Path)
+    objective_verify.add_argument("--output", type=Path, default=Path("outputs"))
     intermittent = sub.add_parser("intermittent-benchmark", help="Compare fixed M2 TSB in a separate bundle; do not activate")
     intermittent.add_argument("--input", type=Path, required=True)
     intermittent.add_argument("--output", type=Path, default=Path("outputs"))
@@ -130,6 +138,16 @@ def main():
     elif args.command == "objective-audit":
         from .objective_preflight import audit_objective_inputs
         print(json.dumps({"audit_path": str(audit_objective_inputs(args.output, args.destination))}, indent=2))
+    elif args.command == "freeze-objectives":
+        from .objective_protocol import freeze_objectives
+        print(json.dumps({"freeze_path": str(freeze_objectives(args.output))}, indent=2))
+    elif args.command == "objective-benchmark":
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        from .objective_benchmark import benchmark_objectives
+        print(json.dumps({"bundle_path": str(benchmark_objectives(args.output, args.freeze))}, indent=2))
+    elif args.command == "verify-objectives":
+        from .objective_review import verify_objectives
+        print(json.dumps(verify_objectives(args.bundle, args.output), indent=2))
     elif args.command == "challenger-benchmark":
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         from .challengers import benchmark_challengers

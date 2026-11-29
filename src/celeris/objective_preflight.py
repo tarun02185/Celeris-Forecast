@@ -22,7 +22,7 @@ PROTECTED_DIRECTORIES = (
     "runs", "finalization", "packages", "challengers", "diagnostics", "anomalies",
     "intermittent", "interval_comparisons", "joint_path_comparisons", "launch_support",
     "procurement_reviews", "reconciliations", "residual_banks", "uncertainty_support",
-    "event_calendars", "scenarios",
+    "event_calendars", "scenarios", "objective_experiments", "objective_freezes", "objective_audits",
 )
 
 
