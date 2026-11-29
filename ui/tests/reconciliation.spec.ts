@@ -1,7 +1,10 @@
 import { test, expect } from '@playwright/test';
 
 test('reconciled totals retain grouping, export scope and filter pagination', async ({ page, request }) => {
+  const loaded = page.waitForResponse(response => response.url().includes('/api/reconciliation?')
+    && new URL(response.url()).searchParams.has('run_id') && response.status() === 200);
   await page.goto('/planning?tab=forecast&region=India&reconciliation_level=family');
+  await loaded;
   const table = page.getByRole('table', { name: 'Reconciled monthly forecast totals' });
   await expect(table).toBeVisible();
   await expect(table.locator('tbody tr')).toHaveCount(20);

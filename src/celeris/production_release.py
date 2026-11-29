@@ -113,7 +113,8 @@ def stage_release(output, destination, source, run_id, runbook, *, comparison_ru
         'runs': [{'run_id': info['run_id'], 'manifest_sha256': file_hash(path / 'manifest.json')} for path, info in selected_runs],
         'experiments': experiments, 'analytical_evidence': analyses,
         'runbook_sha256': file_hash(destination / 'RUNBOOK.md'),
-        'excluded': ['raw input ZIP/PDF', 'local planning documents', 'environments', 'caches', '.git'],
+        'excluded': ['raw input ZIP/PDF', 'local planning documents', 'automated tests',
+                     'agent instructions', 'environments', 'caches', '.git'],
         'files': _inventory(destination)}
     write_json(destination / MANIFEST, package)
     verify_release(destination)
