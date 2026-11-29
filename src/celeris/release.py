@@ -21,6 +21,7 @@ from .storage import file_hash, resolve_run
 FORMAT = "celeris-provisional-run-package-v1"
 EVIDENCE_FORMAT = "celeris-provisional-run-package-v2"
 PLANNING_FORMAT = "celeris-provisional-run-package-v3"
+POINT_FORMAT = "celeris-frozen-point-package-v4"
 CONTRACT_FILES = {"test_key.parquet", "forecast.parquet", "dim_sku.parquet", "submission.csv"}
 REQUIRED_SOURCE = {"README.md", "pyproject.toml", "uv.lock", "src/celeris/cli.py",
                    "ui/package.json", "ui/package-lock.json"}
@@ -43,6 +44,16 @@ EVIDENCE_LIMITATIONS = [item for item in LIMITATIONS if not item.startswith('Sep
 PLANNING_LIMITATIONS = EVIDENCE_LIMITATIONS[:-1] + [
     'Only selected completed scenario jobs and their terminal retry ancestors are included as a structured snapshot; restoration rebuilds a new SQLite database.',
     'Unselected jobs, live queues, worker locks and browser-local drafts are excluded. Procurement reviews retain their blocked status.',
+]
+POINT_LIMITATIONS = [
+    'Frozen point policy, one-time holdout and as-of refit are complete; this is not a complete Gate C/D release.',
+    'Production P90 procurement, event effects, launch/cannibalization effects and B2 uncertainty remain blocked.',
+    'B2 has no macro response. B1 intervals and rejected joint paths cannot transfer to B2. DishTS remains excluded.',
+    'The embedded final evidence archive preserves the exact pre-truth predictions, fitting snapshot, policy and access receipt.',
+    'Only explicitly selected additional evidence/planning records are included. Inputs, local docs and environments are excluded.',
+    'The package-local pointer selects this saved run; the original workspace pointer is unchanged.',
+    'Serving source can be newer than the frozen evaluation/refit source; both revisions remain explicit.',
+    'Hashes verify integrity and internal consistency, not publisher authenticity.',
 ]
 GUIDE = """Celeris provisional saved-run package
 
@@ -143,6 +154,10 @@ def package_run(output, destination, source, run_id=None, evidence=()):
     path, manifest = resolve_run(output, run_id)
     artifacts = _artifact_files(manifest)
     result = validate_run(output, manifest["run_id"])
+    point = manifest.get('checkpoint') == 'frozen_point_refit'
+    if point:
+        from .final_evidence import load_final_evidence
+        load_final_evidence(path, manifest)
     commit, files = _source_snapshot(source)
     from .release_evidence import collect_evidence, PLANNING_KINDS, BUNDLE_IDS
     bundles, evidence_files = collect_evidence(output, manifest, evidence)
@@ -181,6 +196,10 @@ def package_run(output, destination, source, run_id=None, evidence=()):
                     'Unselected evidence and planning jobs are unavailable. Selected completed scenarios\n'
                     'restore from planning_snapshot.json into a new planning.sqlite, with terminal retry\n'
                     'history preserved. No queued/running jobs or browser drafts are included.')
+            if point:
+                guide += ('\nThis is a completed frozen point-policy checkpoint, with advanced capabilities blocked.\n'
+                          'The registered final_evidence.zip retains the one-time evaluation audit trail.\n'
+                          'View the saved holdout in Forecast & Planning > Accuracy. Do not rerun it.\n')
             add("RESTORE.txt", guide.encode("utf-8"))
             add("outputs/active_run.json", _json_bytes({"run_id": manifest["run_id"], "manifest_sha256": manifest_hash}))
             for name in ["manifest.json"] + [item["relative_path"] for item in artifacts]:
@@ -195,15 +214,15 @@ def package_run(output, destination, source, run_id=None, evidence=()):
                 entries[member] = {"sha256": file_hash(file), "byte_size": file.stat().st_size}
             if snapshot is not None:
                 add(SNAPSHOT_NAME, _json_bytes(snapshot))
-            package = {"format": PLANNING_FORMAT if planning else EVIDENCE_FORMAT if bundles else FORMAT,
+            package = {"format": POINT_FORMAT if point else PLANNING_FORMAT if planning else EVIDENCE_FORMAT if bundles else FORMAT,
                        "created_at": datetime.now(timezone.utc).isoformat(),
                        "status": "provisional", "final_release": False, "source_commit": commit,
                        "source_files": sorted(files), "run_id": manifest["run_id"],
                        "run_manifest_sha256": manifest_hash, "input_archive_sha256": manifest["archive_sha256"],
                        "submission_rows": result["submission_rows"],
-                       "limitations": PLANNING_LIMITATIONS if planning else EVIDENCE_LIMITATIONS if bundles else LIMITATIONS,
+                       "limitations": POINT_LIMITATIONS if point else PLANNING_LIMITATIONS if planning else EVIDENCE_LIMITATIONS if bundles else LIMITATIONS,
                        "files": dict(sorted(entries.items()))}
-            if bundles:
+            if bundles or point:
                 package['evidence_bundles'] = bundles
             archive.writestr("package_manifest.json", _json_bytes(package))
         verify_package(temporary)
@@ -231,16 +250,21 @@ def _verify_open(archive):
     if "package_manifest.json" not in names:
         raise ValueError("Missing package manifest")
     package = json.loads(archive.read("package_manifest.json"))
-    planning = package.get('format') == PLANNING_FORMAT
-    extended = package.get('format') in {EVIDENCE_FORMAT, PLANNING_FORMAT}
-    if (package.get("format") not in {FORMAT, EVIDENCE_FORMAT, PLANNING_FORMAT} or package.get("status") != "provisional"
+    point = package.get('format') == POINT_FORMAT
+    if point and (not isinstance(package.get('evidence_bundles'), list)
+                  or any(not isinstance(b, dict) for b in package['evidence_bundles'])):
+        raise ValueError('Missing frozen-point evidence inventory')
+    planning = package.get('format') == PLANNING_FORMAT or (point and any(
+        b.get('kind') in {'scenarios', 'procurement_reviews'} for b in package['evidence_bundles']))
+    extended = package.get('format') in {EVIDENCE_FORMAT, PLANNING_FORMAT} or (point and bool(package['evidence_bundles']))
+    if (package.get("format") not in {FORMAT, EVIDENCE_FORMAT, PLANNING_FORMAT, POINT_FORMAT} or package.get("status") != "provisional"
             or package.get("final_release") is not False
-            or package.get("limitations") != (PLANNING_LIMITATIONS if planning else EVIDENCE_LIMITATIONS if extended else LIMITATIONS)):
+            or package.get("limitations") != (POINT_LIMITATIONS if point else PLANNING_LIMITATIONS if planning else EVIDENCE_LIMITATIONS if extended else LIMITATIONS)):
         raise ValueError("Unsupported package policy or final-release claim")
     if extended:
         if not isinstance(package.get('evidence_bundles'), list) or not package['evidence_bundles']:
             raise ValueError('Missing evidence bundle selection')
-    elif 'evidence_bundles' in package:
+    elif 'evidence_bundles' in package and not point:
         raise ValueError('Legacy packages cannot declare evidence bundles')
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", package["run_id"]):
         raise ValueError("Invalid packaged run ID")
@@ -268,6 +292,8 @@ def _verify_open(archive):
     manifest = json.loads(archive.read(run_name))
     if manifest["run_id"] != package["run_id"] or manifest["status"] != "complete":
         raise ValueError("Packaged run is incomplete or mismatched")
+    if point != (manifest.get('checkpoint') == 'frozen_point_refit'):
+        raise ValueError('Frozen point runs require the explicit v4 package policy')
     artifacts = _artifact_files(manifest)
     expected_names = set(source_files) | {"RESTORE.txt", "outputs/active_run.json", run_name}
     expected_names.update(f"{prefix}/{item['relative_path']}" for item in artifacts)
@@ -294,12 +320,19 @@ def _verify_open(archive):
         expected = entries[f"{prefix}/{item['relative_path']}"]
         if expected != {"sha256": item["sha256"], "byte_size": item["byte_size"]}:
             raise ValueError("Packaged artifact registration mismatch")
-    # Only the submission contract is decoded. Historical targets remain opaque bytes.
+    # Legacy historical targets stay opaque. V4 additionally validates the already
+    # completed final evidence; it never reconstructs truth or executes inference.
     with TemporaryDirectory(prefix="celeris-package-contract-") as temporary:
         contract_path = Path(temporary)
         for name in CONTRACT_FILES:
             (contract_path / name).write_bytes(archive.read(f"{prefix}/{name}"))
         result = validate_saved_contract(contract_path, manifest)
+        if point:
+            from .final_evidence import REQUIRED, load_final_evidence
+            for item in artifacts:
+                if item['artifact_kind'] in REQUIRED:
+                    (contract_path / item['relative_path']).write_bytes(archive.read(f"{prefix}/{item['relative_path']}"))
+            load_final_evidence(contract_path, manifest)
     if result["submission_rows"] != package["submission_rows"]:
         raise ValueError("Packaged submission row count mismatch")
     return package

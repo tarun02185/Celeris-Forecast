@@ -82,3 +82,13 @@ def test_rehashed_final_evidence_and_activation_tampering_fail_closed(saved_fina
     with TestClient(create_app(output)) as client:
         assert client.get('/api/final-evaluation', params={'run_id': run.name}).status_code == 409
         assert client.get('/api/export-preview/final_metrics', params={'run_id': run.name}).status_code == 409
+
+
+def test_cached_evidence_still_checks_artifact_bytes(saved_final):
+    output, run, _ = saved_final
+    with TestClient(create_app(output)) as client:
+        params = {'run_id': run.name}
+        assert client.get('/api/final-evaluation', params=params).status_code == 200
+        path = run / 'final_evaluation_summary.json'
+        path.write_bytes(path.read_bytes() + b' ')
+        assert client.get('/api/final-evaluation', params=params).status_code == 409

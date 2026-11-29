@@ -53,6 +53,7 @@ test('final evidence fits mobile and run changes remove its pagination', async (
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/planning?run_id=${run}&tab=accuracy&final_page=2`);
   await expect(page.getByRole('table', { name: 'Selected final evaluation metrics' })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('table', { name: 'Development accuracy by model' })).toBeVisible({ timeout: 15000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: '../outputs/ui-final-evaluation-mobile.png', fullPage: true });
   await page.getByText('Change run', { exact: true }).click();

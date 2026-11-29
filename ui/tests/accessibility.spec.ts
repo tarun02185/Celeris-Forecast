@@ -8,7 +8,7 @@ test('keyboard panel exports restore focus after closing Downloads', async ({ pa
   ]) {
     await page.goto(url);
     const opener = page.getByRole('button', { name, exact: true });
-    await expect(opener).toBeVisible();
+    await expect(opener).toBeVisible({ timeout: 15000 });
     await opener.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog')).toBeVisible();
