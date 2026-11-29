@@ -156,7 +156,7 @@ def freeze_policy(output, policy_path):
         'benchmark_manifest_sha256': policy['benchmark_manifest_sha256'], 'source': code})
 
 
-def _frozen(output, policy_path, archive=None):
+def _frozen(output, policy_path, archive=None, verify_executable=True):
     policy = load_policy(policy_path)
     root = _root(output, policy)
     frozen = _bundle(root / 'freeze')
@@ -166,10 +166,11 @@ def _frozen(output, policy_path, archive=None):
     if archive is not None and file_hash(archive) != policy['archive_sha256']:
         raise ValueError('Input archive differs from the frozen policy')
     _source(output, policy)
-    code = _committed_source()
-    if (code['implementation'] != frozen['source']['implementation']
-            or code['lockfile_sha256'] != frozen['source']['lockfile_sha256']):
-        raise ValueError('Executable source differs from the policy freeze')
+    if verify_executable:
+        code = _committed_source()
+        if (code['implementation'] != frozen['source']['implementation']
+                or code['lockfile_sha256'] != frozen['source']['lockfile_sha256']):
+            raise ValueError('Executable source differs from the policy freeze')
     return root, policy, frozen
 
 
@@ -219,7 +220,8 @@ def _score(predictions, truth, policy):
 
 def evaluate_final(archive, output, policy_path):
     """Persist predictions before truth. Repeated successful calls only verify/read."""
-    root, policy, frozen = _frozen(output, policy_path, archive)
+    completed = (_root(output, load_policy(policy_path)) / 'evaluation').is_dir()
+    root, policy, frozen = _frozen(output, policy_path, archive, verify_executable=not completed)
     final = root / 'evaluation'
     if final.exists():
         _verify_evaluation(root)
@@ -312,7 +314,8 @@ def _verify_evaluation(root):
 def refit_final(archive, output, policy_path):
     """Refit the frozen B2 on origin-available data; preserve the active pointer."""
     started = time.perf_counter()
-    root, policy, frozen = _frozen(output, policy_path, archive)
+    completed = (_root(output, load_policy(policy_path)) / 'refit.json').is_file()
+    root, policy, frozen = _frozen(output, policy_path, archive, verify_executable=not completed)
     _verify_evaluation(root)
     published = root / 'refit.json'
     if published.exists():

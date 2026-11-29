@@ -13,7 +13,10 @@ from .storage import file_hash, validate_artifacts
 
 EXPORT_KINDS = {"cleaned_history", "forecast", "backtest_predictions", "metrics", "quality_issues", "expert_anomalies", "reconciliation", "interval_predictions", "interval_metrics"}
 EXPORT_KINDS.update({'joint_path_predictions', 'joint_path_windows', 'joint_path_metrics', 'joint_path_window_metrics'})
+EXPORT_KINDS.update({'final_predictions', 'final_metrics'})
 SCOPE_NOTES = {
+    'final_predictions': 'Frozen March 2025 B2 holdout predictions, including original missing/ineligible truth. All matching origin-assigned commercial rows; no retuning or model selection.',
+    'final_metrics': 'Ratios recomputed on the selected frozen B2 holdout labels. Full-population results, selected policy and capability blocks remain unchanged.',
     'joint_path_predictions': 'Inactive B1 development joint-path quantiles with unchanged original forecasts, labels and masks. B1 point is not sample P50. All matching leaves; no future ranges or procurement.',
     'joint_path_windows': 'Saved rolling development windows with every component inside the selected commercial scope. Missing/ineligible actual components make window truth unknown. Quantiles sum within samples first. Original full-cohort rejection is unchanged.',
     'joint_path_metrics': 'Marginal metrics recomputed on selected original B1 development scoring labels. Frozen global gates/decision remain unchanged; no production uncertainty or procurement is enabled.',
@@ -91,7 +94,7 @@ def analytical_frame(kind, source, manifest, filters, model_id=None, origin=None
     return rows, consumed
 
 
-def export_package(kind, rows, source, manifest, filters, view_filters, consumed, detection=None, interval=None, joint_path=None):
+def export_package(kind, rows, source, manifest, filters, view_filters, consumed, detection=None, interval=None, joint_path=None, final=None):
     csv = rows.copy()
     for column in csv:
         if pd.api.types.is_datetime64_any_dtype(csv[column]):
@@ -119,6 +122,10 @@ def export_package(kind, rows, source, manifest, filters, view_filters, consumed
         metadata['global_interval_decision'] = interval['global_decision']
     if joint_path:
         metadata.update(joint_path)
+    if final:
+        metadata['final_policy'] = final['policy']
+        metadata['global_final_summary'] = final['summary']
+        metadata['final_decision'] = final['decision']
     content = BytesIO()
     with ZipFile(content, "w", compression=ZIP_DEFLATED, compresslevel=1) as archive:
         for name, value in [(kind + ".csv", data), ("metadata.json", json.dumps(metadata, indent=2, sort_keys=True, allow_nan=False).encode("utf-8") + b"\n")]:

@@ -43,6 +43,18 @@ POLICY = {
 }
 
 
+def model_policy(leaves):
+    models = set(leaves.model_id)
+    if len(models) != 1 or not models.issubset({'B1', 'B2'}):
+        raise ValueError('Scenario inference supports only saved B1 or B2 forecasts')
+    model = next(iter(models))
+    if model == 'B1':
+        return POLICY
+    return {**POLICY, 'version': 2, 'supported_model': model,
+            'inference': 'frozen_saved_B2_identity_under_macro_changes',
+            'response': POLICY['response'].replace('B1', 'B2')}
+
+
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False)
 
@@ -142,19 +154,17 @@ def macro_baselines(source, parent):
 def scenario_options(output, run_id):
     source, parent = resolve_run(output, run_id)
     leaves, _ = load_leaves(source, parent)
-    if leaves.empty or not leaves.model_id.eq('B1').all():
-        raise ValueError('Scenario inference currently supports only saved B1 forecasts')
+    policy = model_policy(leaves)
     indicators, _ = macro_baselines(source, parent)
     return {'run_id': parent['run_id'], 'forecast_start': leaves.month.min().strftime('%Y-%m'),
-        'forecast_end': leaves.month.max().strftime('%Y-%m'), 'indicators': indicators, 'policy': POLICY,
-        'model_id': 'B1', 'macro_response': 'none', 'intervals': None}
+        'forecast_end': leaves.month.max().strftime('%Y-%m'), 'indicators': indicators, 'policy': policy,
+        'model_id': policy['supported_model'], 'macro_response': 'none', 'intervals': None}
 
 
 def prepare_scenario(output, request):
     source, parent = resolve_run(output, request.base_run_id)
     leaves, consumed = load_leaves(source, parent)
-    if leaves.empty or not leaves.model_id.eq('B1').all():
-        raise ValueError('Scenario inference currently supports only saved B1 forecasts')
+    policy = model_policy(leaves)
     first, last = leaves.month.min().strftime('%Y-%m'), leaves.month.max().strftime('%Y-%m')
     selected = filter_stockouts(leaves, request.scope).copy()
     if selected.empty:
@@ -182,13 +192,14 @@ def prepare_scenario(output, request):
     inputs = request.model_dump()
     identity = {key: value for key, value in inputs.items() if key != 'name'}
     evidence = {'source_manifest_sha256': file_hash(source / 'manifest.json'), 'source_artifact_hashes': consumed,
-                'policy_sha256': sha256(canonical(POLICY).encode()).hexdigest(), 'implementation_sha256': file_hash(Path(__file__))}
+                'policy_sha256': sha256(canonical(policy).encode()).hexdigest(), 'implementation_sha256': file_hash(Path(__file__))}
     fingerprint = sha256(canonical({'inputs': identity, 'evidence': evidence}).encode()).hexdigest()
     return source, parent, selected, pd.DataFrame(paths), evidence, fingerprint
 
 
 def build_scenario(output, scenario_id, request, expected_fingerprint):
     _, parent, rows, macro, evidence, fingerprint = prepare_scenario(output, request)
+    policy = model_policy(rows)
     if fingerprint != expected_fingerprint:
         raise ValueError('Scenario source or policy changed after the request was saved')
     result = rows.rename(columns={'point': 'baseline_point', 'forecast_integer': 'baseline_integer'}).copy()
@@ -196,7 +207,7 @@ def build_scenario(output, scenario_id, request, expected_fingerprint):
     result['scenario_integer'] = result.baseline_integer
     result['point_delta'] = 0.
     result['scenario_revenue_estimate_usd'] = result.revenue_estimate_usd
-    result['response_basis'] = 'B1_has_no_macro_inputs'
+    result['response_basis'] = policy['supported_model'] + '_has_no_macro_inputs'
     result['scenario_id'] = scenario_id
     summary = {'scenario_id': scenario_id, 'run_id': parent['run_id'], 'name': request.name,
         'fingerprint': fingerprint, 'scope': request.scope.model_dump(), 'row_count': len(result),
@@ -204,8 +215,8 @@ def build_scenario(output, scenario_id, request, expected_fingerprint):
         'baseline_export_units': sum(int(v) for v in result.baseline_integer),
         'scenario_export_units': sum(int(v) for v in result.scenario_integer), 'point_delta': 0.,
         'estimated_revenue_usd': finite_sum(result.revenue_estimate_usd) if result.revenue_estimate_usd.notna().all() else None,
-        'model_id': 'B1', 'macro_response': 'none', 'intervals': None,
-        'explanation': POLICY['response'], 'interpretation': POLICY['interpretation'], 'policy': POLICY}
+        'model_id': policy['supported_model'], 'macro_response': 'none', 'intervals': None,
+        'explanation': policy['response'], 'interpretation': policy['interpretation'], 'policy': policy}
     root = Path(output).resolve() / 'scenarios'
     stage, final = root / ('.staging_' + scenario_id), root / scenario_id
     stage.mkdir(parents=True, exist_ok=False)

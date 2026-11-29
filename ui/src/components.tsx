@@ -76,7 +76,7 @@ export function Timeline({ overview, historyOnly = false }: { overview: Row; his
   const node = useRef<HTMLDivElement>(null);
   const data = window.rows;
   const boundaryVisible = !historyOnly && data.some(row => row.month === window.forecastStart);
-  const key = JSON.stringify([data, revenue, table, boundaryVisible, window.error]);
+  const key = JSON.stringify([data, revenue, table, boundaryVisible, window.error, overview.selected_model]);
   useEffect(() => {
     if (!node.current || table || !window.hasData || window.error) return;
     let chart: ECharts | undefined;
@@ -92,7 +92,7 @@ export function Timeline({ overview, historyOnly = false }: { overview: Row; his
     ] : [
       { name: 'Actual shipments', data: data.map(r => r.actual_shipments ?? null), color: '#51606D', dash: false },
       { name: 'Known requests · partial coverage', data: data.map(r => r.known_requested ?? null), color: '#0369A1', dash: true },
-      { name: 'B1 point forecast', data: data.map(r => r.baseline_point ?? null), color: '#00324B', dash: true },
+      { name: `${overview.selected_model || 'B1'} point forecast`, data: data.map(r => r.baseline_point ?? null), color: '#00324B', dash: true },
     ];
     chart.setOption({ animation: false, aria: { enabled: true }, tooltip: { trigger: 'axis' }, legend: { bottom: 0, type: 'scroll' }, grid: { left: 70, right: 24, top: 30, bottom: 80 },
       xAxis: { type: 'category', data: data.map(r => month(r.month)), boundaryGap: false, axisLabel: { hideOverlap: true } },
@@ -117,6 +117,6 @@ export function Timeline({ overview, historyOnly = false }: { overview: Row; his
     {(inputError || window.error) && <p role="alert">{inputError || window.error}</p>}
     <p className="note">Inclusive timeline viewport{!window.error && `: ${month(window.start)} – ${month(window.end)}`}. {historyOnly ? `History ends ${month(overview.timeline.history_end)}. ` : `Forecast begins ${month(window.forecastStart)}. `}Headlines, detail registers and downloads keep their full selected scope.</p>
     {chartError && <p role="alert">Chart could not load. Use the data table to inspect the saved values.</p>}
-    {window.error ? null : !window.hasData ? <p role="status" className="empty">No saved timeline data intersects this range and selection. Choose another range or reset it.</p> : table ? <DataTable caption="Monthly history and forecast" rows={data} columns={[{ key: 'month', label: 'Month', render: r => month(r.month) }, { key: 'part', label: 'Basis' }, ...(revenue ? [{ key: 'observed_revenue_usd', label: 'Observed USD', numeric: true, render: (r: Row) => number(r.observed_revenue_usd) }, { key: 'estimated_revenue_usd', label: 'Estimated USD', numeric: true, render: (r: Row) => number(r.estimated_revenue_usd) }] : [{ key: 'actual_shipments', label: 'Shipments', numeric: true, render: (r: Row) => number(r.actual_shipments) }, { key: 'known_requested', label: 'Known requests', numeric: true, render: (r: Row) => number(r.known_requested) }, { key: 'baseline_point', label: 'B1 point', numeric: true, render: (r: Row) => number(r.baseline_point) }])]} /> : <div className="chart" ref={node} role="img" aria-label="Monthly time series. Use Show data table for accessible values."/>}
+    {window.error ? null : !window.hasData ? <p role="status" className="empty">No saved timeline data intersects this range and selection. Choose another range or reset it.</p> : table ? <DataTable caption="Monthly history and forecast" rows={data} columns={[{ key: 'month', label: 'Month', render: r => month(r.month) }, { key: 'part', label: 'Basis' }, ...(revenue ? [{ key: 'observed_revenue_usd', label: 'Observed USD', numeric: true, render: (r: Row) => number(r.observed_revenue_usd) }, { key: 'estimated_revenue_usd', label: 'Estimated USD', numeric: true, render: (r: Row) => number(r.estimated_revenue_usd) }] : [{ key: 'actual_shipments', label: 'Shipments', numeric: true, render: (r: Row) => number(r.actual_shipments) }, { key: 'known_requested', label: 'Known requests', numeric: true, render: (r: Row) => number(r.known_requested) }, { key: 'baseline_point', label: `${overview.selected_model || 'B1'} point`, numeric: true, render: (r: Row) => number(r.baseline_point) }])]} /> : <div className="chart" ref={node} role="img" aria-label="Monthly time series. Use Show data table for accessible values."/>}
   </Panel>;
 }

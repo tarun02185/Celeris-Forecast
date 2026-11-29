@@ -11,6 +11,7 @@ import { rangeError, timelineWindow } from './timeline';
 import { Reconciliation } from './reconciliation';
 import { IntervalEvidence } from './intervals';
 import { JointPathEvidence } from './jointPaths';
+import { FinalEvaluation } from './finalEvaluation';
 import { ScenarioDownload } from './scenarios';
 import { ProcurementDownload } from './procurement';
 import { EventCalendar, EventCalendarDownload } from './eventCalendar';
@@ -124,20 +125,21 @@ export function Seasonal({ params }: { params: URLSearchParams }) {
 
 export function Overview({ params, openEvidence }: { params: URLSearchParams; openEvidence: OpenEvidence }) {
   const overview = useApi(apiUrl('overview', params));
-  const accuracy = useApi(apiUrl('accuracy', params, true, { model_id: 'B1', origin: '2023-08' }));
+  const selectedModel = overview.data?.selected_model || 'B1';
+  const accuracy = useApi(overview.data ? apiUrl('accuracy', params, true, { model_id: selectedModel, origin: '2023-08' }) : null);
   const exceptions = usePlannerExceptions(params);
   const metric = accuracy.data?.metrics[0];
   const expanded = params.get('panel') === 'exceptions';
   return <><Metrics items={[
-    { title: '19-month point demand', value: overview.data?.forecast.length ? number(overview.data.forecast_units, true) : '—', note: 'Units · B1 provisional baseline', action: () => workspace('/planning', 'forecast') },
+    { title: '19-month point demand', value: overview.data?.forecast.length ? number(overview.data.forecast_units, true) : '—', note: `Units · ${selectedModel} saved point forecast`, action: () => workspace('/planning', 'forecast') },
     { title: 'Estimated sales value', value: money(overview.data?.forecast_revenue), note: 'USD · Supplied price-calendar assumptions' },
-    { title: 'Development WAPE', value: percent(metric?.wape), note: 'B1 · Aug 2023 origin · 19 horizons', action: () => workspace('/planning', 'accuracy') },
+    { title: 'Development WAPE', value: percent(metric?.wape), note: `${selectedModel} · Aug 2023 origin · 19 horizons`, action: () => workspace('/planning', 'accuracy') },
     { title: 'Planner review items', value: exceptions.data ? number(exceptions.data.scope_total, true) : '—', note: 'Evidence items; findings may overlap', action: () => changeQuery({ panel: expanded ? null : 'exceptions', page: null }) },
   ]}/><Status {...overview}>{overview.data && (overview.data.history.length || overview.data.forecast.length ? <Timeline overview={overview.data}/> : <Empty/>)}</Status>
     <MixPanels params={params}/>
     {accuracy.error && <p className="note">Development accuracy unavailable for this selection. <button onClick={accuracy.retry}>Retry accuracy</button></p>}
     <PlannerExceptions params={params} result={exceptions} openEvidence={openEvidence}/><div>
-      <Panel title="A provisional planning baseline" note="What this run can support"><div className="explanation"><Info size={22}/><p>Forecasts use seasonal history with documented fallbacks. Model comparisons do not automatically replace the submission.</p></div><dl className="facts"><div><dt>Forecast basis</dt><dd>Continuous point demand</dd></div><div><dt>Uncertainty range</dt><dd>Not yet calibrated</dd></div><div><dt>Final evaluation</dt><dd>Locked · Not run</dd></div></dl><button className="primary" onClick={() => workspace('/planning', 'forecast')}>Inspect forecast</button></Panel></div></>;
+      <Panel title={overview.data?.locked_evaluation_run ? "A frozen point policy" : "A provisional planning baseline"} note="What this run can support"><div className="explanation"><Info size={22}/><p>{selectedModel === 'B2' ? 'Forecasts use the recent 12-month mean with documented fallbacks.' : 'Forecasts use seasonal history with documented fallbacks.'} Model comparisons do not automatically replace the submission.</p></div><dl className="facts"><div><dt>Forecast basis</dt><dd>Continuous point demand</dd></div><div><dt>Uncertainty range</dt><dd>Not yet calibrated</dd></div><div><dt>Final evaluation</dt><dd>{overview.data?.locked_evaluation_run ? 'Saved · See Accuracy' : 'Not attached to this run'}</dd></div></dl><button className="primary" onClick={() => workspace('/planning', 'forecast')}>Inspect forecast</button></Panel></div></>;
 }
 
 export function Demand({ params, openEvidence }: { params: URLSearchParams; openEvidence: OpenEvidence }) {
@@ -164,7 +166,7 @@ export function Forecast({ params, manifest }: { params: URLSearchParams; manife
   const page = pageNumber(params);
   const forecast = useApi(apiUrl('forecast', params, true, { limit: '20', offset: String(page * 20) }));
   const submission = manifest.artifacts.find((a: Row) => a.artifact_kind === 'submission');
-  return <><div className="notice"><span><strong>B1 provisional point forecast.</strong> Ranges, launch ramps and scenario effects are not yet validated.</span><a className="button primary" href={apiUrl('export/submission', params, false)}><Download size={16}/>Full submission · {number(submission?.row_count)} rows</a></div>
+  return <><div className="notice"><span><strong>{manifest.selected_model || manifest.config.baseline} {manifest.locked_evaluation_run ? 'frozen' : 'provisional'} point forecast.</strong> Ranges, launch ramps and scenario effects are not yet validated.</span><a className="button primary" href={apiUrl('export/submission', params, false)}><Download size={16}/>Full submission · {number(submission?.row_count)} rows</a></div>
     <Status {...overview}>{overview.data && (overview.data.forecast.length ? <Timeline overview={overview.data}/> : <Empty text="This selection has no test rows in the forecast window."/>)}</Status>
     <Reconciliation params={params}/>
     <EventCalendar params={params}/>
@@ -184,13 +186,13 @@ export function Accuracy({ params, manifest }: { params: URLSearchParams; manife
     <div className="controls"><label>Origin<select value={origin} onChange={e => changeQuery({ origin: e.target.value })}><option value="2022-12">Dec 2022</option><option value="2023-08">Aug 2023</option></select></label>
       <label>Model<select value={model} onChange={e => changeQuery({ model: e.target.value || null })}><option value="">Compare all available</option>{models.map(m => <option key={m}>{m}</option>)}</select></label>
       <label>Group by<select value={group} onChange={e => changeQuery({ group_by: e.target.value })}>{['overall', 'horizon', 'family', 'region', 'actual_basis'].map(g => <option key={g} value={g}>{g.replace('_', ' ')}</option>)}</select></label></div>
-    <p className="note">Positive bias means overforecast. Zero-demand denominators have no WAPE or percent bias. Estimated truth is excluded. April 2025â€“October 2026 evaluation remains locked.</p>
+    <p className="note">Positive bias means overforecast. Zero-demand denominators have no WAPE or percent bias. Estimated truth is excluded. {manifest.locked_evaluation_run ? "The fixed final holdout is reported separately below." : "No final evaluation is attached to this run."}</p>
     <Status {...result}>{result.data?.metrics.length ? <DataTable caption="Development accuracy by model" rows={result.data.metrics} columns={[
       { key: 'model_id', label: 'Model' }, ...(group !== 'overall' ? [{ key: group, label: group.replace('_', ' ') }] : []),
       { key: 'wape', label: 'WAPE', numeric: true, render: r => percent(r.wape) }, { key: 'bias', label: 'Bias', numeric: true, render: r => percent(r.bias) }, { key: 'mae', label: 'MAE · units', numeric: true, render: r => number(r.mae) },
       { key: 'n', label: 'Scored labels', numeric: true, render: r => number(r.n) }, { key: 'scoring_coverage', label: 'Coverage', numeric: true, render: r => percent(r.scoring_coverage) }, { key: 'series_n', label: 'Series', numeric: true, render: r => number(r.series_n) },
     ]}/> : result.data && <Empty text="No evaluable observations match this selection."/>}</Status>
-  </Panel><IntervalEvidence params={params}/><JointPathEvidence params={params}/></>;
+  </Panel>{manifest.locked_evaluation_run && <FinalEvaluation params={params}/>}<IntervalEvidence params={params}/><JointPathEvidence params={params}/></>;
 }
 
 export function Evidence({ params, tab, openEvidence }: { params: URLSearchParams; tab: string; openEvidence: OpenEvidence }) {

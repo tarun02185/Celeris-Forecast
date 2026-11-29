@@ -78,6 +78,28 @@ def test_prepare_units_months_scope_and_future_macro_isolation(scenario_run):
     assert fingerprint != prepare_scenario(root, request())[-1]  # Source hashes still change.
 
 
+def test_b2_identity_adapter_preserves_saved_points_and_model(scenario_run):
+    source, parent = resolve_run(scenario_run, 'reference')
+    forecast = pd.read_parquet(source / 'forecast.parquet').assign(model_id='B2')
+    forecast.to_parquet(source / 'forecast.parquet', index=False)
+    next(a for a in parent['artifacts'] if a['artifact_kind'] == 'forecast')['sha256'] = file_hash(source / 'forecast.parquet')
+    write_json(source / 'manifest.json', parent)
+    options = scenario_options(scenario_run, 'reference')
+    assert options['model_id'] == 'B2' and options['policy']['supported_model'] == 'B2'
+    service = ScenarioService(scenario_run)
+    try:
+        job = wait_job(service, service.submit(request())['scenario_id'])
+        assert job['status'] == 'complete'
+        _, path, _ = service.result(job['scenario_id'])
+        result = pd.read_parquet(path / 'scenario_forecast.parquet')
+        assert result.baseline_point.equals(result.scenario_point)
+        assert result.baseline_integer.equals(result.scenario_integer)
+        assert result.response_basis.eq('B2_has_no_macro_inputs').all()
+        assert json.loads((path / 'summary.json').read_text())['model_id'] == 'B2'
+    finally:
+        service.close()
+
+
 @pytest.mark.parametrize('change', [
     {'indicator': 'unknown'}, {'unit': 'percentage_points'}, {'delta': 21}, {'delta': float('nan')},
     {'delta': float('inf')}, {'start_month': '2026-13'}, {'start_month': '2027-01', 'end_month': '2026-11'},

@@ -102,9 +102,9 @@ export function Scenarios({ params }: { params: URLSearchParams }) {
     finally { if (mounted.current) setBusy(false); }
   }
   return <>
-    <Panel title="What-if sensitivity" note="Saved assumptions and frozen B1 forecasts · No model retraining">
+    <Panel title="What-if sensitivity" note="Saved assumptions and frozen forecasts · No model retraining">
       <Status {...options}>{options.data && <>
-        <div className="notice"><span><strong>B1 has no macro response.</strong> Adjusted macro paths are saved, while this model's demand forecast remains identical. No elasticity or uncertainty range is inferred.</span></div>
+        <div className="notice"><span><strong>{options.data.model_id} has no macro response.</strong> Adjusted macro paths are saved, while this model's demand forecast remains identical. No elasticity or uncertainty range is inferred.</span></div>
         <p className="note">New scenario scope: {scopeLabel(scope)}. Global indicators applied to a subset are scoped sensitivities, not causal forecasts.</p>
         <form onSubmit={event => { event.preventDefault(); void submit(); }}>
           <div className="controls"><label>Scenario name<input aria-label="Scenario name" required maxLength={120} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })}/></label></div>
@@ -145,8 +145,8 @@ export function Scenarios({ params }: { params: URLSearchParams }) {
       <Status {...result}>{result.data && <>
         <Metrics items={[
           { title: 'Baseline point units', value: number(result.data.summary.baseline_point_units), note: 'Saved scope · Continuous units' },
-          { title: 'Scenario point units', value: number(result.data.summary.scenario_point_units), note: 'Same frozen B1 forecasts' },
-          { title: 'Point difference', value: number(result.data.summary.point_delta), note: 'B1 has no macro inputs' },
+          { title: 'Scenario point units', value: number(result.data.summary.scenario_point_units), note: `Same frozen ${result.data.summary.model_id} forecasts` },
+          { title: 'Point difference', value: number(result.data.summary.point_delta), note: `${result.data.summary.model_id} has no macro inputs` },
           { title: 'Selected forecast rows', value: number(result.data.total), note: 'Exact original test keys' },
         ]}/>
         <p className="note">{result.data.summary.explanation} {result.data.summary.interpretation}</p>

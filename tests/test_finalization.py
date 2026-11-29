@@ -110,6 +110,7 @@ def test_predictions_persist_before_truth_and_success_never_rescores(final_fixtu
     assert rows.prediction.eq(10).all() and rows.actual_value.eq(10).all()
     assert json.loads((result / 'summary.json').read_text())['metrics'][0]['wape'] == 0
     monkeypatch.setattr(final, '_frames', lambda *_: pytest.fail('Successful evaluation may only be read'))
+    monkeypatch.setattr(final, '_committed_source', lambda: pytest.fail('Read-only reuse must not execute or freeze serving-code changes'))
     assert final.evaluate_final(archive, output, policy_path) == result
     assert len(calls) == 2
 

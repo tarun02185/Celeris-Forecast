@@ -15,6 +15,7 @@ from .driver_analysis import macro_associations
 from .event_calendar import POLICY as EVENT_POLICY, calendar_selection, event_calendar_package, resolve_event_calendar
 from .exceptions import POLICY as EXCEPTION_POLICY, base_exceptions, rank_exceptions, signal_items
 from .exports import EXPORT_KINDS, analytical_frame, export_package
+from .final_evidence import load_final_evidence
 from .launch import resolve_launch_audit
 from .intervals import interval_metrics, load_interval_evidence
 from .joint_path_evidence import load_path_evidence, select_path_evidence, selected_path_metrics
@@ -301,6 +302,8 @@ def create_app(output=Path("outputs"), ui_directory=None):
                 "ON f.run_id=t.run_id AND f.test_row_index=t.test_row_index WHERE t.run_id = ?" + filters.sql("t.")[0] + " GROUP BY t.month ORDER BY t.month",
                 [manifest["run_id"], *params]))
         return {"run_id": manifest["run_id"], "checkpoint": manifest["checkpoint"], "history": history,
+                "selected_model": manifest.get('selected_model', manifest['config']['baseline']),
+                "locked_evaluation_run": manifest.get('locked_evaluation_run', False),
                 "timeline": {"history_start": manifest["config"]["history_start"],
                              "history_end": manifest["cutoff_month"], "forecast_end": manifest["config"]["forecast_end"]},
                 "forecast": forecast, "forecast_units": sum(r["baseline_point"] for r in forecast),
@@ -337,6 +340,27 @@ def create_app(output=Path("outputs"), ui_directory=None):
                 "ratio_unit": "fraction", "bias_convention": "prediction_minus_actual", "scope": filters.model_dump(),
                 "knowledge_policy": summary["knowledge_policy"], "limitations": summary["limitations"],
                 "locked_evaluation_run": False}
+
+    @app.get('/api/final-evaluation')
+    def final_evaluation(selected: Run, filters: Scope,
+                         group_by: Literal['overall', 'horizon', 'family', 'region', 'actual_basis'] = 'overall',
+                         limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)):
+        from .backtest import aggregate_metrics
+        source, manifest = selected
+        try:
+            evidence = load_final_evidence(source, manifest)
+            if evidence is None:
+                return {'status': 'unavailable', 'run_id': manifest['run_id'],
+                        'reason': 'No final evaluation is attached to this saved run.'}
+            rows = filter_stockouts(evidence.pop('rows'), filters).sort_values(['target_month', 'sku_id', 'region'])
+            dimensions = ['model_id', 'origin_month'] + ([group_by] if group_by != 'overall' else [])
+            return {'status': 'available', 'run_id': manifest['run_id'], **evidence,
+                    'scope': filters.model_dump(), 'total': len(rows), 'offset': offset, 'limit': limit,
+                    'metrics': json.loads(aggregate_metrics(rows, dimensions).to_json(orient='records', date_format='iso')),
+                    'rows': json.loads(rows.iloc[offset:offset + limit].to_json(orient='records', date_format='iso')),
+                    'scope_note': 'Filters describe the fixed holdout; they never change the selected model, full-population results or validation blocks.'}
+        except (OSError, ValueError, KeyError, AssertionError) as error:
+            raise HTTPException(409, str(error))
 
     @app.get("/api/backtests")
     def backtests(selected: Run, filters: Scope, limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)):
@@ -541,7 +565,7 @@ def create_app(output=Path("outputs"), ui_directory=None):
                 dimensions.append({"dimension": dimension, "label": label, "rows": rows,
                                    "history_total_units": round(history_total, 2), "forecast_total_units": round(forecast_total, 2)})
         return {"run_id": manifest["run_id"], "dimensions": dimensions,
-                "basis": "History is observed shipments in the scoped calendar. Forecast is B1 point units over the saved horizon. Shares use those scoped totals."}
+                "basis": "History is observed shipments in the scoped calendar. Forecast is saved point units over the saved horizon. Shares use those scoped totals."}
 
     @app.get("/api/seasonal")
     def seasonal(selected: Run, filters: Scope):
@@ -870,9 +894,24 @@ def create_app(output=Path("outputs"), ui_directory=None):
         if kind not in EXPORT_KINDS:
             raise HTTPException(404, "Unknown analytical export")
         source, manifest = selected
-        detection, interval, joint_path, view = None, None, None, {}
+        detection, interval, joint_path, final, view = None, None, None, None, {}
         try:
-            if kind.startswith('joint_path_'):
+            if kind in {'final_predictions', 'final_metrics'}:
+                from .backtest import aggregate_metrics
+                final = load_final_evidence(source, manifest)
+                if final is None:
+                    raise ValueError('No final evaluation is attached to this saved run.')
+                rows = filter_stockouts(final.pop('rows'), filters).sort_values(['target_month', 'sku_id', 'region'])
+                consumed = final['source_artifact_hashes']
+                view = {'model_id': final['policy']['selected_model'], 'origin': final['policy']['evaluation']['origin']}
+                if kind == 'final_metrics':
+                    dimensions = ['model_id', 'origin_month'] + ([group_by] if group_by != 'overall' else [])
+                    columns = dimensions + ['n', 'predicted_rows', 'unscored_rows', 'series_n', 'abs_error_sum',
+                        'error_sum', 'actual_sum', 'mae', 'wape', 'bias', 'scoring_coverage', 'interval_coverage', 'pinball_loss']
+                    rows = aggregate_metrics(rows, dimensions).reindex(columns=columns)
+                    rows.insert(0, 'run_id', manifest['run_id'])
+                    view['group_by'] = group_by
+            elif kind.startswith('joint_path_'):
                 leaves, summary, _, bundle, info = require_joint_paths(selected, joint_path_comparison_id)
                 leaves, windows = select_path_evidence(leaves, bundle, filters, origin, window_length)
                 marginal, sums = selected_path_metrics(leaves, windows, summary['policy'], group_by)
@@ -935,8 +974,8 @@ def create_app(output=Path("outputs"), ui_directory=None):
                     view = {k: v for k, v in {"model_id": model_id, "origin": origin}.items() if v}
                 if kind == "metrics":
                     view["group_by"] = group_by
-            return export_package(kind, rows, source, manifest, filters, view, consumed, detection, interval, joint_path)
-        except ValueError as error:
+            return export_package(kind, rows, source, manifest, filters, view, consumed, detection, interval, joint_path, final)
+        except (OSError, ValueError, KeyError, AssertionError) as error:
             raise HTTPException(409, str(error))
 
     @app.get("/api/export-preview/{kind}")

@@ -4,6 +4,7 @@ import { apiUrl, changeQuery, filters, number, useApi } from './state';
 import { reconciliationLevel, reconciliationLevels } from './reconciliation';
 
 const kinds: Record<string, string> = {
+  final_predictions: 'Frozen final predictions', final_metrics: 'Frozen final metrics',
   joint_path_predictions: 'B1 development path quantiles', joint_path_windows: 'B1 development path windows',
   joint_path_metrics: 'B1 path marginal metrics', joint_path_window_metrics: 'B1 path window metrics',
   interval_predictions: 'B1 development intervals', interval_metrics: 'B1 interval validation metrics',
@@ -26,7 +27,7 @@ export function AnalyticalExports({ params }: { params: URLSearchParams }) {
     level: kind === 'reconciliation' ? reconciliationLevel(params) : '',
     model_id: intervals || jointPaths ? 'B1' : backtest ? params.get('model') || '' : '',
     origin: backtest || intervals || jointPaths ? params.get('origin') || (params.get('tab') === 'accuracy' ? '2023-08' : '') : '',
-    group_by: ['metrics', 'interval_metrics', 'joint_path_metrics'].includes(kind) ? params.get('group_by') || 'overall' : '',
+    group_by: kind === 'final_metrics' ? params.get('final_group') || 'overall' : ['metrics', 'interval_metrics', 'joint_path_metrics'].includes(kind) ? params.get('group_by') || 'overall' : '',
     detector: kind === 'expert_anomalies' ? params.get('detector') || '' : '',
     classification: kind === 'expert_anomalies' ? params.get('classification') || '' : '',
     detection_id: kind === 'expert_anomalies' ? params.get('detection_id') || '' : '',
