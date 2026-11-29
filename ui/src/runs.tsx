@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Popover } from './popover';
 import { changeQuery, month, useApi, type Row } from './state';
 
@@ -8,8 +8,16 @@ export function runLabel(run: Row) {
 
 export function RunPicker({ params }: { params: URLSearchParams }) {
   const catalogue = useApi('/api/runs');
-  const [runInput, setRunInput] = useState(params.get('run_id') || '');
-  useEffect(() => setRunInput(params.get('run_id') || ''), [params.get('run_id')]);
+  const selectedRun = params.get('run_id') || '';
+  const previousRun = useRef(selectedRun);
+  const [runInput, setRunInput] = useState(selectedRun);
+  useEffect(() => {
+    const wasUnpinned = !previousRun.current;
+    previousRun.current = selectedRun;
+    // Resolving the initial active default must not erase a draft already typed.
+    // Subsequent explicit navigation and active resets still synchronize the field.
+    setRunInput(current => wasUnpinned && current ? current : selectedRun);
+  }, [selectedRun]);
   const runs: Row[] = catalogue.data?.runs || [];
   const choice = runs.find(run => run.run_id === runInput);
   function close(element: HTMLElement) {

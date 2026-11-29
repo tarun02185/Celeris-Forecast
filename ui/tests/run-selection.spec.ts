@@ -75,3 +75,27 @@ test('a late run catalogue does not steal focus from manual entry', async ({ pag
   await page.keyboard.press('Escape');
   await expect(page.locator('.run-picker summary')).toBeFocused();
 });
+
+test('initial active pin preserves a typed draft and later navigation synchronizes it', async ({ page, request }) => {
+  const active = await (await request.get('/api/run')).json();
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/api\/run(?:\?|$)/, async route => {
+    if (!new URL(route.request().url()).searchParams.has('run_id')) await ready;
+    await route.continue();
+  });
+  await page.goto('/overview');
+  await page.locator('.run-picker summary').click();
+  const input = page.getByLabel('Saved run ID');
+  await input.fill(reviewed);
+  release();
+  await expect(page).toHaveURL(new RegExp(active.run_id));
+  await expect(input).toHaveValue(reviewed);
+  await page.getByRole('button', { name: 'Open saved run', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(reviewed));
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(active.run_id));
+  await page.locator('.run-picker summary').click();
+  await expect(input).toHaveValue(active.run_id);
+  expect((await (await request.get('/api/run')).json()).run_id).toBe(active.run_id);
+});
