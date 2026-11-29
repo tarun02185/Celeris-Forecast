@@ -71,7 +71,7 @@ def load_policy(path):
 
 def _committed_source():
     def git(*args):
-        return subprocess.check_output(['git', '-c', f'safe.directory={REPOSITORY}', *args],
+        return subprocess.check_output(['git', '-c', f'safe.directory={REPOSITORY.as_posix()}', *args],
                                        cwd=REPOSITORY, text=True).strip()
     if git('status', '--porcelain', '--untracked-files=no'):
         raise ValueError('Commit the implementation before freezing or evaluating')
