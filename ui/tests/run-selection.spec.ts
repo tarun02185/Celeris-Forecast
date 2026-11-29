@@ -44,7 +44,7 @@ test('mobile run status, failure recovery and explicit active reset', async ({ p
   await page.getByRole('button', { name: 'Reload active run', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(active.run_id));
   expect(new URL(page.url()).searchParams.get('sku')).toBe('PMP-001');
-  await expect(page.locator('.mobile-run-label')).toContainText('B1');
+  await expect(page.locator('.mobile-run-label')).toContainText(active.selected_model || active.config.baseline);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
