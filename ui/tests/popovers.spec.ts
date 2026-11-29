@@ -44,6 +44,7 @@ for (const width of [1440, 1024, 1023, 390]) {
 
 test('run picker shares dismissal and Tab leaves a filter without trapping focus', async ({ page }) => {
   await page.goto('/overview');
+  await expect(page.getByLabel('Available saved runs', { exact: true })).toBeAttached();
   const family = page.locator('.desktop-filters .facet').first();
   await family.locator('summary').click();
   await page.locator('.run-picker summary').click();

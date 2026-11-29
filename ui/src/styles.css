@@ -71,3 +71,6 @@
 .controls input,.controls select{max-width:100%}
 @media(max-width:1023px){.mobile-run-label{display:block;font-size:.85rem;margin-bottom:5px}.run-context{align-items:center}.run-picker summary{white-space:nowrap}.run-context>span{flex:1}}
 @media(max-width:600px){.run-context{gap:4px}.run-context code{font-size:.72rem}.panel-heading>button{max-width:100%}.workspace-title p{line-height:1.6}}
+.saved-time{white-space:nowrap;font-variant-numeric:tabular-nums}
+.checkbox-field{display:flex;align-items:flex-start;gap:10px;line-height:1.6}
+.scenario-adjustment .checkbox-field input[type=checkbox]{width:16px;min-width:16px;flex:0 0 16px;margin-top:4px}

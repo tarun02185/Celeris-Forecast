@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DataTable, Metrics, Panel, Status } from './components';
+import { DataTable, Metrics, Panel, SavedTime, Status } from './components';
 import { apiUrl, changeQuery, filters, month, number, useApi, type Row } from './state';
 
 type Entry = { provenance: string; on_hand: string; backlog: string; lead_time_months: string;
@@ -98,7 +98,7 @@ export function Procurement({ params }: { params: URLSearchParams }) {
               <label>Source or assumption label<input aria-label="Inventory assumption source" maxLength={500} value={entry.provenance} onChange={event => edit({ provenance: event.target.value })}/></label>
               {inputFields.map(([field, label, min, max, step]) => <label key={field}>{label}<input aria-label={label} type="number" min={min} max={max} step={step} value={entry[field]} onChange={event => edit({ [field]: event.target.value })}/></label>)}
             </div><p className="note">Opening stock and backlog apply at the beginning of {month(draft.start)}. Lead time may be zero. Review period and lot size must be positive integers.</p>
-            <label><input type="checkbox" checked={entry.receiptsKnown} onChange={event => edit({ receiptsKnown: event.target.checked })}/> I have entered all existing scheduled receipts (none if the list is empty)</label>
+            <label className="checkbox-field"><input type="checkbox" checked={entry.receiptsKnown} onChange={event => edit({ receiptsKnown: event.target.checked })}/> I have entered all existing scheduled receipts (none if the list is empty)</label>
             {entry.receiptsKnown && <>
               {entry.receipts.map((receipt, index) => <div className="controls" key={index}>
                 <label>Due month<input aria-label={`Receipt month ${index + 1}`} type="month" required min={draft.start} value={receipt.month} onChange={event => edit({ receipts: entry.receipts.map((item, i) => i === index ? { ...item, month: event.target.value } : item) })}/></label>
@@ -148,7 +148,7 @@ export function Procurement({ params }: { params: URLSearchParams }) {
     <Panel title="Saved procurement reviews" note="Most recent 20 reviews for this run · Assumptions remain versioned">
       <Status {...reviews}>{reviews.data && (reviews.data.reviews.length ? <DataTable caption="Saved procurement readiness reviews" rows={reviews.data.reviews} columns={[
         { key: 'name', label: 'Review', render: row => <button className="link-button" onClick={() => changeQuery({ procurement_review_id: row.review_id })}>{row.name}</button> },
-        { key: 'created_at', label: 'Created (UTC)' }, { key: 'status', label: 'Planning', render: () => 'Blocked: joint paths unavailable' },
+        { key: 'created_at', label: 'Created (UTC)', render: row => <SavedTime value={row.created_at}/> }, { key: 'status', label: 'Planning', render: () => 'Blocked: joint paths unavailable' },
       ]}/> : <p>No procurement readiness reviews have been saved for this run.</p>)}</Status>
       <button onClick={reviews.retry}>Refresh saved reviews</button>
     </Panel>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DataTable, Metrics, Panel, Status } from './components';
+import { DataTable, Metrics, Panel, SavedTime, Status } from './components';
 import { apiUrl, changeQuery, filters, month, number, useApi, type Row } from './state';
 
 type Adjustment = { indicator: string; start_month: string; end_month: string; delta: string };
@@ -167,7 +167,7 @@ export function Scenarios({ params }: { params: URLSearchParams }) {
     <Panel title="Saved sensitivity jobs" note="Most recent 20 jobs for this run · Inputs and results remain versioned">
       <Status {...jobs}>{jobs.data && (jobs.data.jobs.length ? <DataTable caption="Saved scenario jobs" rows={jobs.data.jobs} columns={[
         { key: 'name', label: 'Scenario', render: row => <button className="link-button" onClick={() => changeQuery({ scenario_id: row.scenario_id })}>{row.name}</button> },
-        { key: 'status', label: 'Status' }, { key: 'created_at', label: 'Created (UTC)' },
+        { key: 'status', label: 'Status' }, { key: 'created_at', label: 'Created (UTC)', render: row => <SavedTime value={row.created_at}/> },
       ]}/> : <p>No scenarios have been saved for this run.</p>)}</Status>
       <button onClick={jobs.retry}>Refresh saved scenarios</button>
     </Panel>

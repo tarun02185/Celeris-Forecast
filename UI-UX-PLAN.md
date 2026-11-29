@@ -23,9 +23,13 @@ Requested 29 November 2026. Improve the existing Stitch light interface before i
 | Medium | Partial known requests share shipment axis and may become invisible | Separate labelled request panel/scale; coverage counts and plain-language explanation |
 | Medium | Chart default tooltip lacks context and unknown-value explanation | Confined tooltips with readable values/units; accessible tables |
 
-## Checkpoint
+## Completed checkpoint
 
-Step 2 complete: shared native popovers, viewport containment, searchable empty state and keyboard/focus regressions. TypeScript/production build and all five new Edge checks pass at 1440/1024/1023/390 px. Baseline screenshots captured for all 11 workspace/tab views; chart and run work continues. Local detailed history remains in ignored `docs/07-Implementation-Status.md`. New experiment integration is deferred.
+All five steps are complete. Commits: plan `c172bc0`, shared controls `57c5538`, chart/coverage truth `a2efd78`, run discovery/responsive polish `2ed68bc`; the final audit commit records the remaining navigation, mobile evidence access and planning timestamp improvements. All use the configured user identity.
+
+Validation: 336 Python tests, 71 full-suite Edge/Playwright tests, TypeScript and the production build pass. All 44 workspace/tab/viewport combinations render without page overflow or JavaScript errors. All 11 final affected-suite checks pass for the last workspace-link/CSS follow-ups. Protected-file comparison confirms all 734 existing artifacts unchanged; all four original/reviewed submission catalogues validate 58,219 rows each. Detailed findings, screenshots and limitations: [UI-UX-AUDIT.md](UI-UX-AUDIT.md).
+
+There is no unfinished high-priority UI implementation from this audit. For a later session, read this file and `UI-UX-AUDIT.md`, then local `docs/07-Implementation-Status.md` when available. New experiment integration remains separate and deferred. Keep the original active pointer, saved B2 outputs, prior comparisons, finalization and all evidence immutable. Do not reopen evaluation or model fitting as part of UI follow-up.
 
 ## Reproduction
 
@@ -33,4 +37,4 @@ Use the existing Python 3.12 environment and UI lockfile. Run `npm --prefix ui r
 
 Step 3 complete: API retains original fields and adds disjoint shipment-state/request counts. All 94 actual history months partition exactly; October 2026 has 21 absent rows / 3,083 calendar rows and 20 rows with requests. Separate request scale, truthful date intersections, proportions and accessible count tables are implemented. Eight API checks and ten chart/timeline checks pass; build passes. No saved artifacts or analytical masks changed.
 
-Step 4 complete: read-only saved-run catalogue, reviewed B2 discoverability, accurate frozen/provisional model status on desktop/mobile, explicit forecast-versus-comparison description, readable table dates and responsive controls. Nine API checks, eight run/popover browser checks and all 44 workspace/tab/viewport combinations pass. Production build passes. Full-suite verification is now running.
+Step 4 complete: read-only saved-run catalogue, reviewed B2 discoverability, accurate frozen/provisional model status on desktop/mobile, explicit forecast-versus-comparison description, readable table dates and responsive controls. Nine API checks, eight run/popover browser checks and all 44 workspace/tab/viewport combinations pass. Production build passes. Final suite results are recorded in the completed checkpoint above.

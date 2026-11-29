@@ -1,5 +1,13 @@
 # Celeris Precision Control Tower
 
+## UI quality checkpoint
+
+The interface audit and implementation are recorded in [UI-UX-AUDIT.md](UI-UX-AUDIT.md), with a resumable checklist in [UI-UX-PLAN.md](UI-UX-PLAN.md). The four Stitch light workspaces remain intact. Filters and the run picker share outside-click/Escape/focus behavior; Explorer shows monthly observation proportions and request coverage, with separate request and shipment scales. Historical ranges stop at the cutoff by default and explicitly describe custom-range intersections.
+
+**Change run** now lists complete saved runs, including reviewed frozen B2, with accurate model/status labels. Selecting a run changes only the URL-pinned view. Unpinned entry still resolves the existing active default; no model is silently activated. Development comparison selection is separate from the saved forecast identity. New challenger results remain unintegrated.
+
+Build/typecheck with `npm --prefix ui run build`; serve with `./.venv/Scripts/python.exe -m celeris.cli serve --ui ui/dist --port 8000`; run browser checks with `npm --prefix ui test` and Python checks with `./.venv/Scripts/python.exe -m pytest -q`. The workspace audit captures all 11 tabs/views at 1440/1024/1023/390 px. Validation: 336 Python tests, 71 full-suite browser tests, 11 final affected checks and TypeScript/production build pass. All 734 existing protected files remain unchanged; four original/reviewed submissions still validate 58,219 rows each. Local before/after screenshots, gallery, logs and protected-artifact verification are under ignored `outputs/ui-audit/`; these generated artifacts are not bundled in Git clones.
+
 ## Reproduce the controlled development experiments
 
 Use the original seven-file input ZIP, Python 3.12 and the committed lockfile. Install optional training dependencies with `uv sync --locked --group experiments` (on this workspace, uv is `.tools/bin/uv.exe`). No Colab or GPU is required. In PowerShell:

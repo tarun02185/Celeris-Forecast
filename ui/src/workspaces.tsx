@@ -67,6 +67,13 @@ export function Flags({ params, openEvidence, compact = false }: { params: URLSe
     </div>
     <div className="flag-axis"><span>{month(months[0].month)}</span><span>{month(months[months.length - 1].month)}</span></div>
     <p className="note">{number(months.length)} flagged months · bar height is corrected and quarantined records · copper marks a quarantine{compact ? '' : ' · Select a bar to open the ledger evidence'}. {flags.data.basis}</p>
+    <details><summary>Monthly flagged counts and evidence</summary><DataTable caption="Monthly quality flags" rows={months} columns={[
+      { key: 'month', label: 'Month', render: row => month(row.month) },
+      { key: 'corrected_count', label: 'Corrected', numeric: true },
+      { key: 'quarantined_count', label: 'Quarantined', numeric: true },
+      { key: 'high_severity_count', label: 'High severity', numeric: true },
+      { key: 'first_issue_id', label: 'Evidence', render: row => <button className="link-button" aria-label={`Open evidence for ${month(row.month)}`} onClick={event => openEvidence(String(row.first_issue_id), event.currentTarget)}>Open evidence</button> },
+    ]}/></details>
   </> : custom ? <p role="status">No flagged months intersect this range and selection.</p> : <Empty text="No monthly-attributable issues match this selection."/>)}</Status>;
 }
 

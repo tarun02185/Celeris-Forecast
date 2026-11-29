@@ -8,6 +8,11 @@ import { rangeError, timelineWindow } from './timeline';
 export function Panel({ title, note, action, children, className = '' }: { title: string; note?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return <section className={'panel ' + className}><div className="panel-heading"><div><h2>{title}</h2>{note && <p>{note}</p>}</div>{action}</div>{children}</section>;
 }
+export function SavedTime({ value }: { value: string }) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return <span>{value || '—'}</span>;
+  return <time className="saved-time" dateTime={value} title={value}>{new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' }).format(date)}</time>;
+}
 export function Status({ loading, error, retry, children }: { loading: boolean; error?: string; retry: () => void; children: ReactNode }) {
   if (error) return <div className="notice error" role="alert"><p>{error}</p><button onClick={retry}><RefreshCw size={16}/>Retry</button></div>;
   if (loading) return <div className="loading" role="status">Loading saved run data…</div>;

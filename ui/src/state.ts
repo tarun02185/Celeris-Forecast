@@ -45,12 +45,16 @@ export function changeQuery(values: Record<string, string | string[] | null>, re
   }
   navigate(url, replace);
 }
-export function workspace(path: string, tab?: string) {
+export function workspaceUrl(path: string, tab?: string) {
   const url = new URL(window.location.href);
   url.pathname = path;
   for (const key of ['tab', 'drawer', 'issue_id', 'page', 'panel']) url.searchParams.delete(key);
   const remembered = tab || sessionStorage.getItem('celeris-tab-' + path);
   if (remembered && tabs[path]?.some(([id]) => id === remembered)) url.searchParams.set('tab', remembered);
+  return url;
+}
+export function workspace(path: string, tab?: string) {
+  const url = workspaceUrl(path, tab);
   navigate(url);
   window.scrollTo(0, 0);
 }

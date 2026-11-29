@@ -54,3 +54,16 @@ test('sparse chart retains zero, unknown requests and a visible single point', a
   await expect(cells.nth(2)).toHaveText('0'); await expect(cells.nth(3)).toHaveText('—');
   await expect(page.getByRole('listitem', { name: /Oct 2026:.*Observed zero shipments: 1/ })).toBeVisible();
 });
+
+test('mobile flagged-month table provides touch and keyboard evidence access', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/demand?start_month=2023-01&end_month=2023-03');
+  await page.getByText('Monthly flagged counts and evidence', { exact: true }).click();
+  const table = page.getByRole('table', { name: 'Monthly quality flags' });
+  await expect(table.locator('tbody tr')).toHaveCount(3);
+  const opener = table.getByRole('button', { name: 'Open evidence for Jan 2023', exact: true });
+  await opener.focus(); await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Original source rows', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(opener).toBeFocused();
+});

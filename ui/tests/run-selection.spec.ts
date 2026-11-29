@@ -58,3 +58,20 @@ test('run list failure leaves manual selection and retry usable', async ({ page 
   fail = false; await page.getByRole('button', { name: 'Retry list', exact: true }).click();
   await expect(page.getByLabel('Available saved runs')).toBeVisible();
 });
+
+test('a late run catalogue does not steal focus from manual entry', async ({ page }) => {
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/runs', async route => { await ready; await route.continue(); });
+  await page.goto('/overview');
+  await page.locator('.run-picker summary').click();
+  const input = page.getByLabel('Saved run ID');
+  await expect(input).toBeFocused();
+  await input.fill(reviewed);
+  release();
+  await expect(page.getByLabel('Available saved runs', { exact: true })).toBeVisible();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(reviewed);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.run-picker summary')).toBeFocused();
+});

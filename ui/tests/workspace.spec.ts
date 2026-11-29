@@ -209,7 +209,7 @@ test('mix panels, seasonal support and monthly evidence use the saved run', asyn
   await expect(page.getByRole('heading', { name: 'Seasonal profile', exact: true })).toBeVisible();
   await page.getByText('Monthly index values and calendar coverage', { exact: true }).click();
   await expect(page.getByRole('region', { name: 'Seasonal index by calendar month' }).locator('tbody tr')).toHaveCount(12);
-  await expect(page.getByRole('list', { name: /Observation state by month/ })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Observation state proportions by month' })).toBeVisible();
   await page.locator('.flag-month').first().click();
   await expect(page.getByRole('heading', { name: 'Original source rows' })).toBeVisible();
   await expect(page).toHaveURL(/region=India/);
