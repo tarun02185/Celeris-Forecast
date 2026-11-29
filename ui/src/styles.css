@@ -57,3 +57,17 @@
 .timeline-displayed{font-weight:600;margin-top:-6px}
 .request-explanation{background:#F3F7FA;border-left:3px solid var(--info);padding:10px 12px}
 @media(max-width:600px){.chart-split{height:470px}.panel-heading{flex-wrap:wrap}.panel-heading>div{min-width:0}.state-strip{gap:1px}}
+.mobile-run-label{display:none}
+.run-picker .popover-content .note{margin:0;font-size:.85rem;line-height:1.6}
+.run-picker select,.run-picker input{width:100%;max-width:100%}
+.run-choice{padding:10px;background:var(--low);border-radius:4px}
+.run-context>span{min-width:0;overflow-wrap:anywhere}
+.workspace-content>.panel,.workspace-content>.notice{scroll-margin-top:210px}
+.table-scroll{overscroll-behavior-inline:contain}
+.table-scroll th{white-space:nowrap}
+.table-scroll td:first-child{white-space:nowrap}
+.panel-heading>button,.panel-heading>.button{flex-shrink:0}
+.controls{align-items:end}
+.controls input,.controls select{max-width:100%}
+@media(max-width:1023px){.mobile-run-label{display:block;font-size:.85rem;margin-bottom:5px}.run-context{align-items:center}.run-picker summary{white-space:nowrap}.run-context>span{flex:1}}
+@media(max-width:600px){.run-context{gap:4px}.run-context code{font-size:.72rem}.panel-heading>button{max-width:100%}.workspace-title p{line-height:1.6}}

@@ -111,6 +111,33 @@ def create_app(output=Path("outputs"), ui_directory=None):
     def run(selected: Run):
         return selected[1]
 
+    @app.get("/api/runs")
+    def saved_runs():
+        """Discover complete manifests without activating or loading model outputs."""
+        try:
+            _, active = resolve_run(output)
+            active_id = active['run_id']
+        except (OSError, ValueError, KeyError):
+            active_id = None
+        entries, unavailable = [], 0
+        for candidate in sorted((output / 'runs').glob('*'), reverse=True):
+            if not candidate.is_dir() or candidate.is_symlink():
+                continue
+            try:
+                _, manifest = resolve_run(output, candidate.name)
+                entries.append({
+                    'run_id': manifest['run_id'], 'created_at': manifest['created_at'],
+                    'cutoff_month': manifest['cutoff_month'], 'checkpoint': manifest['checkpoint'],
+                    'selected_model': manifest.get('selected_model', manifest['config']['baseline']),
+                    'frozen_point': bool(manifest.get('locked_evaluation_run', False)),
+                    'catalogue_correction': bool(manifest.get('catalogue_correction')),
+                    'active': manifest['run_id'] == active_id,
+                })
+            except (OSError, ValueError, KeyError, TypeError):
+                unavailable += 1
+        return {'runs': entries, 'active_run_id': active_id, 'unavailable_count': unavailable,
+                'default_policy': 'Resolve the active pointer once, then pin the run in the URL. Selection does not activate a run.'}
+
     def scenario_error(error):
         if isinstance(error, FileNotFoundError):
             return HTTPException(404, str(error))

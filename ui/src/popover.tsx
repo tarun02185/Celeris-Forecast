@@ -27,6 +27,7 @@ export function Popover({ className, label, children }: { className: string; lab
         root.open = false; root.querySelector('summary')?.focus();
       }
     };
+    const pointerEnd = () => { pointerSwitch = false; };
     const position = () => {
       if (!root.open) return;
       const rect = root.getBoundingClientRect();
@@ -43,6 +44,7 @@ export function Popover({ className, label, children }: { className: string; lab
       position(); focusFirst();
     };
     document.addEventListener('pointerdown', closeOutside, true);
+    document.addEventListener('pointerup', pointerEnd, true);
     document.addEventListener('focusin', closeOutside);
     document.addEventListener('keydown', escape, true);
     window.addEventListener('resize', position);
@@ -50,6 +52,7 @@ export function Popover({ className, label, children }: { className: string; lab
     root.addEventListener('toggle', toggle);
     return () => {
       document.removeEventListener('pointerdown', closeOutside, true);
+      document.removeEventListener('pointerup', pointerEnd, true);
       document.removeEventListener('focusin', closeOutside);
       document.removeEventListener('keydown', escape, true);
       window.removeEventListener('resize', position);

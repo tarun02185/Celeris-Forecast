@@ -97,7 +97,7 @@ export function Seasonal({ params }: { params: URLSearchParams }) {
     return () => { disposed = true; observer?.disconnect(); chart?.dispose(); };
   }, [key]);
   const years: Row[] = profile.data?.years ?? [];
-  return <Panel title="Seasonal profile" note="All development months in this commercial selection · Independent of the timeline viewport · Missing and inactive months are not zero">
+  return <Panel title="Seasonal profile" note="All saved historical months in this commercial selection · Independent of the timeline viewport · Missing and inactive months are not zero">
     <Status {...profile}>{profile.data && (hasIndex ? <>
       {chartError && <p role="alert">Chart could not load. The monthly index values are listed below.</p>}
       <div className="chart" ref={node} role="img" aria-label="Calendar-month seasonal index. The monthly index values are listed below."/>
@@ -172,6 +172,7 @@ export function Accuracy({ params, manifest }: { params: URLSearchParams; manife
   const model = models.includes(params.get('model') || '') ? params.get('model')! : '';
   const result = useApi(apiUrl('accuracy', params, true, { origin, group_by: group, model_id: model }));
   return <><Panel title="Development accuracy" note="Matched eligible labels · Overlapping development windows are not independent trials">
+    <p className="note"><strong>Saved forecast: {manifest.selected_model || manifest.config.baseline}.</strong> The model selector below compares development evidence attached to this run. Choosing a comparison does not change its saved forecast.</p>
     <div className="controls"><label>Origin<select value={origin} onChange={e => changeQuery({ origin: e.target.value })}><option value="2022-12">Dec 2022</option><option value="2023-08">Aug 2023</option></select></label>
       <label>Model<select value={model} onChange={e => changeQuery({ model: e.target.value || null })}><option value="">Compare all available</option>{models.map(m => <option key={m}>{m}</option>)}</select></label>
       <label>Group by<select value={group} onChange={e => changeQuery({ group_by: e.target.value })}>{['overall', 'horizon', 'family', 'region', 'actual_basis'].map(g => <option key={g} value={g}>{g.replace('_', ' ')}</option>)}</select></label></div>

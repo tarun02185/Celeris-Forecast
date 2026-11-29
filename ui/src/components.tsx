@@ -97,9 +97,9 @@ export function Timeline({ overview, historyOnly = false }: { overview: Row; his
       { name: 'Known requests · subset', field: 'known_requested', color: '#0369A1', dash: true, axis: 1 },
     ];
     const axis = { type: 'category', data: data.map(r => month(r.month)), boundaryGap: false, axisLabel: { hideOverlap: true } };
-    const valueAxis = { type: 'value', min: 0, axisLabel: { formatter: (v: number) => number(v, true) } };
+    const valueAxis = { type: 'value', min: 0, nameTextStyle: { align: 'left' }, axisLabel: { formatter: (v: number) => number(v, true) } };
     chart.setOption({ animation: false, aria: { enabled: true },
-      tooltip: { trigger: 'axis', confine: true, renderMode: 'richText', formatter: (points: { dataIndex: number }[]) => {
+      tooltip: { trigger: 'axis', confine: true, renderMode: 'richText', textStyle: { fontSize: 11 }, formatter: (points: { dataIndex: number }[]) => {
         const row = data[points[0]?.dataIndex];
         if (!row) return '';
         const lines = [`${month(row.month)} · ${row.part === 'Forecast' ? 'Saved prediction' : 'Historical observations'}`];
@@ -117,7 +117,7 @@ export function Timeline({ overview, historyOnly = false }: { overview: Row; his
       xAxis: splitRequests ? [{ ...axis, gridIndex: 0, axisLabel: { show: false } }, { ...axis, gridIndex: 1 }] : axis,
       yAxis: splitRequests ? [{ ...valueAxis, name: historyOnly ? 'Shipment units' : 'Shipment / forecast units', gridIndex: 0 }, { ...valueAxis, name: 'Request units · separate scale', gridIndex: 1 }] : { ...valueAxis, name: 'USD' },
       series: series.map((s, i) => ({ type: 'line', name: s.name, data: data.map(row => row[s.field] ?? null), xAxisIndex: s.axis, yAxisIndex: s.axis,
-        connectNulls: false, showSymbol: data.length < 4, symbolSize: 7,
+        connectNulls: false, showSymbol: data.length < 4 || data.filter(row => row[s.field] != null).length === 1, symbolSize: 7,
         itemStyle: { color: s.color }, lineStyle: { width: 2, type: s.dash ? 'dashed' : 'solid' },
         markLine: i === 0 && boundaryVisible ? { symbol: 'none', label: { formatter: 'Forecast starts', position: 'insideEndTop' }, lineStyle: { color: '#72787E', type: 'dashed' }, data: [{ xAxis: month(window.forecastStart) }] } : undefined })) });
     observer = new ResizeObserver(() => chart?.resize()); observer.observe(node.current);

@@ -115,6 +115,8 @@ def test_api_without_active_run(tmp_path):
     with TestClient(create_app(tmp_path)) as client:
         assert client.get("/api/health").json()["status"] == "no_active_run"
         assert client.get("/api/overview").status_code == 503
+        assert client.get('/api/runs').json()['runs'] == []
+        assert client.get('/api/runs').json()['active_run_id'] is None
 
 
 def test_overview_state_proportions_and_request_coverage_keep_unknowns(tiny_run):
@@ -139,6 +141,32 @@ def test_overview_state_proportions_and_request_coverage_keep_unknowns(tiny_run)
         assert february['actual_shipments'] is None and february['known_requested'] is None
         assert february['request_rows'] == 0
         assert client.get('/api/overview?region=Unknown').json()['history'] == []
+
+
+def test_saved_run_catalogue_is_read_only_and_omits_incomplete_folders(tiny_run):
+    root, path, _, _, _ = tiny_run
+    output = root / 'outputs'
+    pointer = (output / 'active_run.json').read_bytes()
+    manifest = (path / 'manifest.json').read_bytes()
+    incomplete = output / 'runs' / 'incomplete'
+    incomplete.mkdir(exist_ok=True)
+    (incomplete / 'manifest.json').write_text('{"status": "incomplete"}')
+    try:
+        with TestClient(create_app(output)) as client:
+            payload = client.get('/api/runs').json()
+            entry = next(row for row in payload['runs'] if row['run_id'] == path.name)
+            assert entry['selected_model'] == 'B1'
+            assert entry['frozen_point'] is False
+            assert entry['catalogue_correction'] is False
+            assert payload['active_run_id'] == json.loads(pointer)['run_id']
+            assert payload['unavailable_count'] == 1
+            assert not any(row['run_id'] == 'incomplete' for row in payload['runs'])
+            assert client.get('/api/run', params={'run_id': path.name}).status_code == 200
+        assert (output / 'active_run.json').read_bytes() == pointer
+        assert (path / 'manifest.json').read_bytes() == manifest
+    finally:
+        (incomplete / 'manifest.json').unlink()
+        incomplete.rmdir()
 
 
 def test_multiselect_filters_facets_and_pinned_exports(tiny_run):

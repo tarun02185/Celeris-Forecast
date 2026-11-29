@@ -48,7 +48,7 @@ test('run picker shares dismissal and Tab leaves a filter without trapping focus
   await family.locator('summary').click();
   await page.locator('.run-picker summary').click();
   await expect(family).not.toHaveAttribute('open', '');
-  await expect(page.getByLabel('Saved run ID', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('Available saved runs', { exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.locator('.run-picker summary')).toBeFocused();
   await page.locator('.run-picker summary').click(); await page.locator('h1').click();

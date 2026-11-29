@@ -31,7 +31,7 @@ export function StateStrip({ rows }: { rows: Row[] }) {
     {!!rows.length && <div className="flag-axis"><span>{month(rows[0].month)}</span><span>{month(rows[rows.length - 1].month)}</span></div>}
     <ul className="state-legend">{states.map(([key, label, state]) => <li key={key}><span className={'state-swatch state-' + state} aria-hidden="true"/>{label}</li>)}<li><span className="state-swatch state-unknown" aria-hidden="true"/>Unknown coverage</li></ul>
     {!rows.length ? <p role="status">No historical months in the selected range.</p> : <details><summary>Monthly state counts and request coverage</summary>
-      <DataTable caption="Monthly observation coverage" rows={rows.map(row => ({ ...row, unknown_rows: observationCounts(row).counts.at(-1)?.count }))} columns={[
+      <DataTable caption="Monthly observation coverage" rows={rows.map(row => ({ ...row, unknown_rows: row.calendar_rows == null ? null : observationCounts(row).counts.at(-1)?.count }))} columns={[
         { key: 'month', label: 'Month', render: row => month(row.month) },
         { key: 'calendar_rows', label: 'Calendar rows', numeric: true },
         ...states.map(([key, label]) => ({ key, label, numeric: true })),
