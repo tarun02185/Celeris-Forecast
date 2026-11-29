@@ -117,3 +117,12 @@ export const number = (value: unknown, compact = false) => value == null ? '—'
 export const money = (value: unknown) => value == null ? 'Unavailable' : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(Number(value));
 export const percent = (value: unknown) => value == null ? '—' : new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 }).format(Number(value));
 export const month = (value: unknown) => value ? new Date(String(value).slice(0, 7) + '-01T00:00:00Z').toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—';
+
+
+export function modelName(value: string | undefined): string {
+  const names: Record<string, string> = {
+    B2: 'Recent-average baseline', C_25: 'Baseline?CatBoost blend',
+    V2_A_TW15: 'CatBoost Tweedie 1.5', TW15_PRODUCTION: 'CatBoost Tweedie 1.5',
+  };
+  return names[value || ''] || value || 'Unknown model';
+}

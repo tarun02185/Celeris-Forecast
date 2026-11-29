@@ -4,10 +4,6 @@ import { apiUrl, changeQuery, filters, number, useApi } from './state';
 import { reconciliationLevel, reconciliationLevels } from './reconciliation';
 
 const kinds: Record<string, string> = {
-  final_predictions: 'Frozen final predictions', final_metrics: 'Frozen final metrics',
-  joint_path_predictions: 'B1 development path quantiles', joint_path_windows: 'B1 development path windows',
-  joint_path_metrics: 'B1 path marginal metrics', joint_path_window_metrics: 'B1 path window metrics',
-  interval_predictions: 'B1 development intervals', interval_metrics: 'B1 interval validation metrics',
   reconciliation: 'Reconciled point totals',
   forecast: 'Analytical forecast', cleaned_history: 'Development cleaned history',
   backtest_predictions: 'Development predictions', metrics: 'Development metrics',
@@ -18,16 +14,11 @@ export function AnalyticalExports({ params }: { params: URLSearchParams }) {
   const selected = params.get('export_kind') || (params.get('tab') === 'accuracy' ? 'metrics' : params.get('tab') === 'anomalies' ? 'expert_anomalies' : 'forecast');
   const kind = Object.hasOwn(kinds, selected) ? selected : 'forecast';
   const backtest = ['metrics', 'backtest_predictions'].includes(kind);
-  const intervals = ['interval_predictions', 'interval_metrics'].includes(kind);
-  const jointPaths = kind.startsWith('joint_path_');
   const extra = {
-    joint_path_comparison_id: jointPaths ? params.get('joint_path_comparison_id') || '' : '',
-    window_length: ['joint_path_windows', 'joint_path_window_metrics'].includes(kind) ? params.get('joint_path_window') || '3' : '',
-    interval_comparison_id: intervals ? params.get('interval_comparison_id') || '' : '',
     level: kind === 'reconciliation' ? reconciliationLevel(params) : '',
-    model_id: intervals || jointPaths ? 'B1' : backtest ? params.get('model') || '' : '',
-    origin: backtest || intervals || jointPaths ? params.get('origin') || (params.get('tab') === 'accuracy' ? '2023-08' : '') : '',
-    group_by: kind === 'final_metrics' ? params.get('final_group') || 'overall' : ['metrics', 'interval_metrics', 'joint_path_metrics'].includes(kind) ? params.get('group_by') || 'overall' : '',
+    model_id: backtest ? params.get('model') || '' : '',
+    origin: backtest ? params.get('origin') || '' : '',
+    group_by: kind === 'metrics' ? params.get('group_by') || 'overall' : '',
     detector: kind === 'expert_anomalies' ? params.get('detector') || '' : '',
     classification: kind === 'expert_anomalies' ? params.get('classification') || '' : '',
     detection_id: kind === 'expert_anomalies' ? params.get('detection_id') || '' : '',

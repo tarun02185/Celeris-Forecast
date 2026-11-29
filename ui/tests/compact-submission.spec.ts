@@ -25,9 +25,9 @@ for (const width of [1440, 1024, 390]) {
       await expect(page.locator('.notice.error')).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       if (route.includes('accuracy')) {
-        await expect(page.getByRole('region', { name: 'Development accuracy by model' })).toContainText('C_25');
-        await expect(page.getByRole('region', { name: 'Development accuracy by model' })).toContainText('V2_A_TW15');
-        await expect(page.locator('.controls select').nth(1).locator('option')).toHaveText(['Compare all available', 'B2', 'C_25', 'V2_A_TW15']);
+        await expect(page.getByRole('region', { name: 'Development accuracy by model' })).toContainText('Baseline?CatBoost blend');
+        await expect(page.getByRole('region', { name: 'Development accuracy by model' })).toContainText('CatBoost Tweedie 1.5');
+        await expect(page.locator('.controls select').nth(1).locator('option')).toHaveText(['Compare all available', 'Recent-average baseline', 'Baseline?CatBoost blend', 'CatBoost Tweedie 1.5']);
       }
       if (route === '/overview' || route.includes('explorer')) {
         await expect(page.locator('canvas').first()).toBeVisible();
@@ -51,7 +51,7 @@ test('compact submission downloads the entire official CSV and filtered comparis
   const manifest = await (await request.get('/api/run')).json();
   expect(createHash('sha256').update(csv).digest('hex')).toBe(manifest.artifacts.find((a: any) => a.artifact_kind === 'submission').sha256);
   await page.getByRole('link', { name: 'Accuracy', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Development accuracy by model' })).toContainText('C_25');
+  await expect(page.getByRole('region', { name: 'Development accuracy by model' })).toContainText('Baseline?CatBoost blend');
   await page.locator('.controls select').nth(1).selectOption('C_25');
   await expect(page.locator('.loading')).toHaveCount(0);
   await page.getByRole('button', { name: 'Downloads', exact: true }).click();

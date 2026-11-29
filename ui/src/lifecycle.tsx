@@ -1,10 +1,8 @@
-import { useEffect } from 'react';
 import { DataTable, Empty, Metrics, Pager, Panel, Status } from './components';
 import { apiUrl, changeQuery, month, number, useApi, workspace, type Row } from './state';
 import type { OpenEvidence } from './workspaces';
 
 const monthIndex = (value: string) => Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7)) - 1;
-const readable = (value: string | null) => value ? value.replaceAll('_', ' ') : 'Eligible donor history';
 
 function LifecycleTimeline({ data }: { data: Row }) {
   const start = monthIndex(data.timeline_start), end = monthIndex(data.timeline_end) + 1;
@@ -23,13 +21,9 @@ function LifecycleTimeline({ data }: { data: Row }) {
   </div>;
 }
 
-export function Lifecycle({ params, openEvidence }: { params: URLSearchParams; openEvidence: OpenEvidence }) {
+export function Lifecycle({ params }: { params: URLSearchParams; openEvidence: OpenEvidence }) {
   const page = Math.max(0, Math.floor(Number(params.get('page')) || 0));
   const result = useApi(apiUrl('lifecycle', params, true, { limit: '20', offset: String(page * 20) }));
-  const audit = useApi(apiUrl('launch-support', params, true, { limit: '200' }));
-  useEffect(() => {
-    if (audit.data && !params.has('launch_audit_id')) changeQuery({ launch_audit_id: audit.data.launch_audit_id }, true);
-  }, [audit.data, params.get('launch_audit_id')]);
   return <><Status {...result}>{result.data && <>
     <Metrics items={[
       { title: 'SKUs in selection', value: number(result.data.summary.skus), note: 'Each SKU counted once' },
@@ -49,35 +43,5 @@ export function Lifecycle({ params, openEvidence }: { params: URLSearchParams; o
       ]}/><Pager total={result.data.total} page={page}/></> : <Empty text="No lifecycle records match these filters."/>}
       <p className="note">{result.data.scope} {result.data.boundary_policy}</p>
     </Panel></>}</Status>
-    <Panel title="Launch-ramp evidence" note="Frozen development origins · No fitted ramp or demand-transfer effect">
-      <p className="note">A predecessor link alone does not establish a launch curve. Existing pair forecasts remain provisional; combined volume is not a validated cannibalization allocation.</p>
-      <Status {...audit}>{audit.data && <>
-        <div className="notice" role="status"><span><strong>{audit.data.global_decision === 'no_go_insufficient_launch_support' ? 'Insufficient evidence for a transferable launch ramp.' : 'Support review complete; a candidate still needs predeclaration.'}</strong> The full-run decision is unchanged by filters. Forecasts remain unchanged.</span></div>
-        <p className="note">{audit.data.scope}</p>
-        {audit.data.rows.length ? <DataTable caption="Predecessor launch support" rows={audit.data.rows} columns={[
-          { key: 'sku_id', label: 'Successor', render: row => <button className="link-button" onClick={event => openEvidence('launch:' + row.support_id, event.currentTarget)}>{row.sku_id}</button> },
-          { key: 'predecessor_sku', label: 'Predecessor' }, { key: 'region', label: 'Region' },
-          { key: 'origin_month', label: 'Origin', render: row => month(row.origin_month) },
-          { key: 'predecessor_observations', label: 'Prelaunch months', numeric: true },
-          { key: 'successor_observations', label: 'Successor months', numeric: true },
-          { key: 'donor_reason', label: 'History support', render: row => readable(row.donor_reason) },
-          { key: 'distinct_donor_skus', label: 'Other donor SKUs', numeric: true },
-          { key: 'transfer_supported', label: 'Transfer support', render: row => row.transfer_supported ? 'Candidate review required' : 'Insufficient' },
-        ]}/> : <Empty text="No origin-known predecessor pairs match this selection."/>}
-        <p className="note">Showing {number(audit.data.rows.length)} of {number(audit.data.total)} pair-region-origin records. Three other donor SKUs in the same family, application and size are required; regions never count as separate launches.</p>
-        <p className="note">Audit <code>{audit.data.launch_audit_id}</code>. Static master publication dates are unavailable. Planned-launch commercial assignments may appear in the lifecycle timeline without existing at either development origin.</p>
-      </>}</Status>
-    </Panel></>;
-}
-
-export function LaunchEvidence({ data }: { data: Row }) {
-  return <><h3>Launch support evidence</h3><p>Origin {month(data.support.origin_month)} · Audit <code>{data.launch_audit_id}</code></p>
-    <p className="note">Predecessor observations come from the snapshot before launch. Successor labels stop at the development origin. Unknown months remain unknown.</p>
-    <dl className="evidence-fields">{Object.entries(data.support).map(([key, value]) => <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{value == null ? '—' : String(value)}</dd></div>)}</dl>
-    <h3>Observed calendar support</h3>{data.observations.length ? <DataTable caption="Launch evidence observations" rows={data.observations} columns={[
-      { key: 'sku_id', label: 'SKU' }, { key: 'role', label: 'Role' }, { key: 'month', label: 'Month', render: row => month(row.month) },
-      { key: 'snapshot_cutoff', label: 'Snapshot cutoff', render: row => month(row.snapshot_cutoff) },
-      { key: 'value', label: 'Eligible units', numeric: true, render: row => number(row.value) },
-      { key: 'measured', label: 'Measured', render: row => row.measured ? 'Yes' : 'Unknown / excluded' },
-    ]}/> : <p>No historical launch-window observations were available at this origin.</p>}</>;
+    </>;
 }

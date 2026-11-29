@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling>=1.26,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "celeris"
+version = "0.1.0"
+description = "Auditable local demand forecasting for Celeris"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "pandas>=2.2,<3", "numpy>=1.26,<3", "pyarrow>=18,<24",
+  "duckdb>=1.2,<2", "pydantic>=2.10,<3",
+  "fastapi>=0.115,<1", "uvicorn>=0.34,<1",
+  "catboost>=1.2.7,<1.3",
+]
+
+[project.scripts]
+celeris = "celeris.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "httpx>=0.28,<1"]
+experiments = [
+    "lightgbm==4.6.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/celeris"]

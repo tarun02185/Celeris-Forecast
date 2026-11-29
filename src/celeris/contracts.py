@@ -24,9 +24,7 @@ class PipelineConfig(BaseModel):
     seed: int = 42
     baseline: str = "B1"
     device: str = "CPU"
-    experiment_enabled: bool = False
     evaluate_baselines: bool = False
-    evaluate_m1: bool = False
     model_iterations: int = Field(default=300, ge=1, le=600)
     model_depth: int = Field(default=6, ge=2, le=8)
     model_threads: int = Field(default=4, ge=1, le=16)
@@ -38,8 +36,6 @@ class PipelineConfig(BaseModel):
                 raise ValueError("Months must be YYYY-MM")
         if not self.history_start <= self.cutoff_month < self.forecast_end:
             raise ValueError("Invalid history/forecast window")
-        if self.experiment_enabled:
-            raise ValueError("The DishTS-inspired experiment is permanently on hold and cannot be enabled")
         if self.baseline not in {"B1", "B2"} or self.device != "CPU":
             raise ValueError("This checkpoint supports CPU models with a baseline submission")
         return self

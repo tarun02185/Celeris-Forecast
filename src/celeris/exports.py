@@ -11,26 +11,9 @@ from .contracts import KEY
 from .stockouts import filter_stockouts
 from .storage import file_hash, validate_artifacts
 
-EXPORT_KINDS = {"cleaned_history", "forecast", "backtest_predictions", "metrics", "quality_issues", "expert_anomalies", "reconciliation", "interval_predictions", "interval_metrics"}
-EXPORT_KINDS.update({'joint_path_predictions', 'joint_path_windows', 'joint_path_metrics', 'joint_path_window_metrics'})
-EXPORT_KINDS.update({'final_predictions', 'final_metrics'})
-SCOPE_NOTES = {
-    'final_predictions': 'Frozen March 2025 B2 holdout predictions, including original missing/ineligible truth. All matching origin-assigned commercial rows; no retuning or model selection.',
-    'final_metrics': 'Ratios recomputed on the selected frozen B2 holdout labels. Full-population results, selected policy and capability blocks remain unchanged.',
-    'joint_path_predictions': 'Inactive B1 development joint-path quantiles with unchanged original forecasts, labels and masks. B1 point is not sample P50. All matching leaves; no future ranges or procurement.',
-    'joint_path_windows': 'Saved rolling development windows with every component inside the selected commercial scope. Missing/ineligible actual components make window truth unknown. Quantiles sum within samples first. Original full-cohort rejection is unchanged.',
-    'joint_path_metrics': 'Marginal metrics recomputed on selected original B1 development scoring labels. Frozen global gates/decision remain unchanged; no production uncertainty or procurement is enabled.',
-    'joint_path_window_metrics': 'Window metrics recomputed on complete selected windows with all original measured scoring components. Unknown truth remains excluded from coverage with explicit counts. Full-population aggregate diagnostics are separate and never replaced by partial totals.',
-    'interval_predictions': 'Saved B1 development interval candidate with original points, labels and scoring masks; commercial assignments are frozen at the issue origin. Unsupported bounds remain null. No active future intervals, aggregate quantiles or model promotion.',
-    'interval_metrics': 'Coverage and width recomputed per origin on selected original B1 development scoring populations. Missing intervals count as uncovered in coverage; coverage_on_available is separate. Frozen full-cohort gates remain unchanged. No active future intervals or aggregate quantiles.',
-    'reconciliation': 'Monthly bottom-up totals for the selected level and commercial scope. Each original test row contributes once per level. Continuous points and sums of rounded leaf units are separate; missing revenue remains unknown. Levels are alternative views, not additive to one another. No aggregate quantiles are available.',
-    "cleaned_history": "Canonical history through March 2025; same-month commercial assignments. Missing values remain blank and observed zeros remain zero.",
-    "forecast": "Saved analytical forecast with matching test assignments, in original test-row order. Continuous points and rounded export units are separate columns; this is not the official submission.",
-    "backtest_predictions": "Saved development forecasts and original scoring masks; assignments are frozen at each forecast origin. No rows are dropped for missing or excluded truth.",
-    "metrics": "Recomputed by model and origin on the selected saved development predictions. Ratios use additive error and actual totals; zero denominators are blank. No model promotion or locked evaluation.",
-    "quality_issues": "Dated quality issues through March 2025; commercial filters require a matching canonical observation in the same month. Undated issues remain in full-run artifacts.",
-    "expert_anomalies": "Saved development findings; commercial filters match assignments in the evidence window while retaining each finding's full evidence. Detector and classification filters apply.",
-}
+EXPORT_KINDS = {"cleaned_history", "forecast", "backtest_predictions", "metrics", "quality_issues", "expert_anomalies", "reconciliation"}
+SCOPE_NOTES = {kind: "All matching rows, with exact original labels, scope and numerical precision; no pagination truncation." for kind in EXPORT_KINDS}
+
 
 
 def analytical_frame(kind, source, manifest, filters, model_id=None, origin=None, group_by="overall"):
@@ -75,9 +58,9 @@ def analytical_frame(kind, source, manifest, filters, model_id=None, origin=None
             rows = rows.loc[rows.origin_month.eq(pd.Timestamp(origin))]
         rows = rows.sort_values(["model_id", "origin_month", "target_month", "sku_id", "region"])
         if kind == "metrics":
-            columns = ["model_id", "origin_month", "n", "predicted_rows", "unscored_rows", "series_n", "abs_error_sum",
+            columns = ["model_id", "n", "predicted_rows", "unscored_rows", "series_n", "abs_error_sum",
                        "error_sum", "actual_sum", "mae", "wape", "bias", "scoring_coverage", "interval_coverage", "pinball_loss"]
-            dimensions = ["model_id", "origin_month"] + ([group_by] if group_by != "overall" else [])
+            dimensions = ["model_id"] + ([group_by] if group_by != "overall" else [])
             if group_by != "overall":
                 columns.insert(2, group_by)
             rows = aggregate_metrics(rows, dimensions).reindex(columns=columns)

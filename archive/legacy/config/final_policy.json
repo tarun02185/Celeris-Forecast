@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "policy_id": "b2_final_point_v1",
+  "selected_model": "B2",
+  "selection_basis": "Explicit development-only accuracy/bias tradeoff after inspecting the fixed candidates; not a preregistered model-selection rule or a claim of statistical superiority.",
+  "selection_rationale": "B2 improves WAPE over B1 in both development folds. M1/M1F offer small pooled WAPE gains but materially greater underforecast bias. M2 does not improve consistently. Select the existing B2 recent-12-month mean with unchanged predecessor/comparable fallbacks and lifecycle zeros; no blends, bias correction, feature changes or tuning.",
+  "development_origins": [
+    "2022-12",
+    "2023-08"
+  ],
+  "horizons": 19,
+  "source_run_id": "20261128T063047Z_378d95e8",
+  "source_manifest_sha256": "e2c2a009195ce69ecc2db66d6cf7a091c8e2e53200137d6a91c600ef7ae850c9",
+  "benchmark_id": "20261128T122731Z_0df09e6f",
+  "benchmark_manifest_sha256": "b0edcbe0dc7fe04434e69337b9f195e4c953acdb1d180325874c92c9755cc89f",
+  "archive_sha256": "7a32aff920c94ed363280ed31c7236fe49ebc302978acbab830bfba82192c395",
+  "frozen_implementation": {
+    "backtest.py": "0f10a9a91ef02fd439bae18311999a83091af701f617cb26b3f43f955175263c",
+    "forecast.py": "8d882b1a6de71b3efa80155460154ed46daeec8bd819caaec54a72af600c9a8d",
+    "cleaning.py": "ec14e9a37447c7634e632549f0b04d7d8c599a1d05f2b39b72c67c219922f22e",
+    "contracts.py": "117a88f395046dba7fa1059f1ade5cbee4e59cc55869b02822a3ca2a2904a6fa",
+    "repairs.py": "1803425e377c7af5e97e5e3cf88d6eef4ec6991166110c493545d68252a29d51",
+    "references.py": "6b30f262e577b31b8bfdb96d2cc50460df6da787421af3015176504ad7c884bb",
+    "prices.py": "76232010abe0c291ce59bb10c375efd5cbdac54372fd25d8248be05ed7cd804f",
+    "ledger.py": "46d383651b4824c170411cffb34c59fc3abd59b4b6a2e3ec2a04ed2c4c0124b0",
+    "features.py": "7f0e7d36545957f210595b4f0e84b8e4c4358404337185d804da5121ff9d1a2e"
+  },
+  "evaluation": {
+    "origin": "2025-03",
+    "available_before": "2025-04-01",
+    "target_start": "2025-04",
+    "target_end": "2026-10",
+    "truth_available_before": "2026-12-01",
+    "population": "All 19 months for every commercial relationship known at origin; original prediction_keys. Unknown relationships reported separately; no future assignment leakage.",
+    "labels": "Existing snapshot/recover_targets: eligible known_requested or shipment_proxy only; preserve missing values and lifecycle exclusions; estimated truth excluded.",
+    "metrics": [
+      "overall",
+      "horizon",
+      "family",
+      "region",
+      "actual_basis"
+    ],
+    "error_sign": "prediction_minus_actual",
+    "ratios": "Additive error/actual sums; zero denominators null.",
+    "execution": "One persisted prediction set before reading truth. Exclusive archive-scoped evaluation claim; no automatic retry after truth access. Report all outcomes without retuning, reselection or a score-based promotion gate."
+  },
+  "refit": {
+    "cutoff": "2026-10",
+    "available_before": "2026-11-01",
+    "forecast_start": "2026-11",
+    "forecast_end": "2028-05",
+    "expected_test_rows": 58219,
+    "rounding": "half_up",
+    "population": "Exact original test keys/order; prefix-only B2 history, prices and unchanged supplied lifecycle master."
+  },
+  "capabilities": {
+    "macro_response": "none: B2 has no macro inputs",
+    "event_effects": "unavailable: no verified announcement vintages or validated effect",
+    "launch_ramps": "unavailable: failed declared donor support",
+    "cannibalization": "unavailable: no validated allocation",
+    "marginal_intervals": "unavailable: B1 evidence cannot transfer to B2",
+    "joint_paths": "unavailable: prior B1 candidate rejected; no provider",
+    "procurement": "blocked: no validated joint paths",
+    "dishts": "permanently_excluded"
+  },
+  "activation": "Publish an inactive point-model run. Preserve original runs and pointer. Full Gate C/D remain incomplete; no final-release claim or automatic activation.",
+  "limitations": [
+    "Development windows overlap and are not independent trials.",
+    "Static master and inventory publication vintages remain explicit existing assumptions.",
+    "Truth snapshot may use later revisions and is kept separate from as-of fitting inputs.",
+    "This freezes point inference and evaluation only; unavailable advanced capabilities remain unfinished and cannot be silently enabled."
+  ]
+}

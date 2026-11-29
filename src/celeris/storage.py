@@ -59,18 +59,8 @@ class RunWriter:
         self.register(name, path, len(frame))
 
     def catalog(self):
-        path = self.stage / "analytics.duckdb"
-        with duckdb.connect(str(path)) as connection:
-            for artifact in self.artifacts:
-                if not artifact["relative_path"].endswith(".parquet"):
-                    continue
-                name = artifact["artifact_kind"]
-                if not re.fullmatch(r"[a-z_][a-z_0-9]*", name):
-                    raise ValueError("Invalid internal table name")
-                # Materialized tables stay valid after the staging directory is renamed.
-                connection.execute(f'CREATE TABLE "{name}" AS SELECT * FROM read_parquet(?)',
-                                   [str(self.stage / artifact["relative_path"])])
-        self.register("analytics", path)
+        """Parquet is the portable catalog; do not duplicate it in a database."""
+        return None
 
     def publish(self, manifest, activate=True):
         manifest["artifacts"] = self.artifacts
@@ -109,8 +99,18 @@ def validate_artifacts(path, manifest):
 @contextmanager
 def read_catalog(output, run_id=None):
     path, manifest = resolve_run(output, run_id)
-    connection = duckdb.connect(str(path / "analytics.duckdb"), read_only=True)
+    connection = duckdb.connect(':memory:')
     try:
+        for artifact in manifest['artifacts']:
+            if not artifact['relative_path'].endswith('.parquet'):
+                continue
+            name = artifact['artifact_kind']
+            if not re.fullmatch(r'[a-z_][a-z_0-9]*', name):
+                raise ValueError('Invalid catalog table')
+            target = (path / artifact['relative_path']).resolve()
+            if target.parent != path:
+                raise ValueError('Catalog path escapes run')
+            connection.read_parquet(str(target)).create_view(name)
         yield connection, manifest
     finally:
         connection.close()

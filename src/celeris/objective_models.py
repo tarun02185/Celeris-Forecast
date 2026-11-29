@@ -14,12 +14,7 @@ import numpy as np
 from .storage import file_hash, write_json
 from .training import CATEGORICAL_FEATURES, feature_matrix, frame_hash
 
-OBJECTIVES = {
-    "V2_A_RMSE": "RMSE",
-    "V2_A_POISSON": "Poisson",
-    "V2_A_TW13": "Tweedie:variance_power=1.3",
-    "V2_A_TW15": "Tweedie:variance_power=1.5",
-}
+OBJECTIVES = {"V2_A_TW15": "Tweedie:variance_power=1.5"}
 PARAMETERS = dict(depth=6, learning_rate=0.05, random_seed=42,
     task_type="CPU", thread_count=4, boosting_type="Plain", border_count=64,
     max_ctr_complexity=1, l2_leaf_reg=3, allow_const_label=True,

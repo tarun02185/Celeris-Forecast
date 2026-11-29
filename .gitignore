@@ -16,3 +16,8 @@ EXPERIMENTS.md
 UI-UX-AUDIT.md
 UI-UX-PLAN.md
 ui/THIRD_PARTY.md
+deliverables/
+inputs/
+reproduced*/
+replayed/
+submission_manifest.json

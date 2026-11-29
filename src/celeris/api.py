@@ -12,16 +12,9 @@ from pydantic import BaseModel
 
 from .detectors import detection_manifest, driver_tables
 from .driver_analysis import macro_associations
-from .event_calendar import POLICY as EVENT_POLICY, calendar_selection, event_calendar_package, resolve_event_calendar
 from .exceptions import POLICY as EXCEPTION_POLICY, base_exceptions, rank_exceptions, signal_items
 from .exports import EXPORT_KINDS, analytical_frame, export_package
-from .final_evidence import load_final_evidence
-from .launch import resolve_launch_audit
-from .intervals import interval_metrics, load_interval_evidence
-from .joint_path_evidence import load_path_evidence, select_path_evidence, selected_path_metrics
 from .reconciliation import LEVELS, POLICY as RECONCILIATION_POLICY, Level, reconcile_selection
-from .scenarios import ScenarioRequest, ScenarioService, scenario_options, scenario_package
-from .procurement import ProcurementReview, list_reviews, load_review, options as procurement_options, save_review
 from .stockouts import filter_stockouts, load_stockouts, stockout_summary, stockout_timeline
 from .storage import file_hash, read_catalog, resolve_run, validate_artifacts
 
@@ -51,30 +44,10 @@ def records(cursor):
 
 def create_app(output=Path("outputs"), ui_directory=None):
     output = Path(output).resolve()
-    scenario_service = ScenarioService(output)
 
-    @asynccontextmanager
-    async def lifespan(app):
-        if scenario_service.database.is_file():
-            scenario_service.start()
-        try:
-            yield
-        finally:
-            import asyncio
-            await asyncio.to_thread(scenario_service.close)
 
-    app = FastAPI(title="Celeris analytical API", version="0.1.0", lifespan=lifespan)
-    app.state.scenarios = scenario_service
+    app = FastAPI(title="Celeris analytical API", version="0.1.0")
 
-    @app.middleware('http')
-    async def same_origin_planning(request, call_next):
-        if request.method in {'POST', 'PUT', 'PATCH', 'DELETE'}:
-            origin = request.headers.get('origin')
-            expected = f'{request.url.scheme}://{request.url.netloc}'
-            if ((origin is not None and origin != expected)
-                    or request.headers.get('sec-fetch-site') == 'cross-site'):
-                return JSONResponse({'detail': 'Planning requests must come from the same local origin.'}, status_code=403)
-        return await call_next(request)
 
     def selected_run(run_id: str | None = None):
         try:
@@ -139,157 +112,23 @@ def create_app(output=Path("outputs"), ui_directory=None):
         return {'runs': entries, 'active_run_id': active_id, 'unavailable_count': unavailable,
                 'default_policy': 'Resolve the active pointer once, then pin the run in the URL. Selection does not activate a run.'}
 
-    def scenario_error(error):
-        if isinstance(error, FileNotFoundError):
-            return HTTPException(404, str(error))
-        return HTTPException(409, str(error))
 
-    def check_scenario(scenario_id, run_id):
-        job = scenario_service.get(scenario_id)
-        if run_id is not None and job['base_run_id'] != run_id:
-            raise ValueError('Scenario belongs to another saved run')
-        return job
 
-    @app.get('/api/scenarios/options')
-    def scenarios_options(selected: Run):
-        try:
-            return scenario_options(output, selected[1]['run_id'])
-        except (ValueError, FileNotFoundError) as error:
-            raise scenario_error(error)
 
-    @app.post('/api/scenarios', status_code=202)
-    def create_scenario(request: ScenarioRequest):
-        try:
-            return scenario_service.submit(request)
-        except (ValueError, FileNotFoundError) as error:
-            raise scenario_error(error)
 
-    @app.get('/api/scenarios')
-    def scenarios(selected: Run, limit: int = Query(20, ge=1, le=100)):
-        return {'run_id': selected[1]['run_id'], 'jobs': scenario_service.list(selected[1]['run_id'], limit), 'cacheable': False}
 
-    @app.get('/api/scenarios/{scenario_id}')
-    def scenario_status(scenario_id: str, run_id: str | None = None):
-        try:
-            return check_scenario(scenario_id, run_id)
-        except (ValueError, FileNotFoundError) as error:
-            raise scenario_error(error)
 
-    @app.post('/api/scenarios/{scenario_id}/retry', status_code=202)
-    def retry_scenario(scenario_id: str, run_id: str | None = None):
-        try:
-            check_scenario(scenario_id, run_id)
-            return scenario_service.retry(scenario_id)
-        except (ValueError, FileNotFoundError) as error:
-            raise scenario_error(error)
 
-    @app.get('/api/scenarios/{scenario_id}/result')
-    def scenario_result(scenario_id: str, run_id: str | None = None,
-                        limit: int = Query(20, ge=1, le=500), offset: int = Query(0, ge=0)):
-        try:
-            job = check_scenario(scenario_id, run_id)
-            _, path, info = scenario_service.result(scenario_id)
-            rows = pd.read_parquet(path / 'scenario_forecast.parquet')
-            summary = json.loads((path / 'summary.json').read_text(encoding='utf-8'))
-            monthly = rows.groupby('month', sort=True).agg(baseline_point=('baseline_point', 'sum'),
-                scenario_point=('scenario_point', 'sum'), point_delta=('point_delta', 'sum')).reset_index()
-            macro = pd.read_parquet(path / 'scenario_macro.parquet')
-            return {'run_id': job['base_run_id'], 'scenario_id': scenario_id, 'summary': summary, 'request': job['request'],
-                'rows': json.loads(rows.iloc[offset:offset + limit].to_json(orient='records', date_format='iso')),
-                'total': len(rows), 'monthly': json.loads(monthly.to_json(orient='records', date_format='iso')),
-                'macro': json.loads(macro.to_json(orient='records', date_format='iso')), 'manifest_sha256': job['output_sha256'],
-                'source_artifact_hashes': info['source_artifact_hashes']}
-        except (ValueError, FileNotFoundError) as error:
-            raise scenario_error(error)
 
-    @app.get('/api/scenarios/{scenario_id}/export-preview')
-    def scenario_export_preview(scenario_id: str, run_id: str | None = None):
-        try:
-            check_scenario(scenario_id, run_id)
-            return scenario_package(scenario_service, scenario_id)[0]
-        except (ValueError, FileNotFoundError) as error:
-            raise scenario_error(error)
 
-    @app.get('/api/scenarios/{scenario_id}/export')
-    def scenario_export(scenario_id: str, run_id: str | None = None):
-        try:
-            job = check_scenario(scenario_id, run_id)
-            _, content = scenario_package(scenario_service, scenario_id)
-            return Response(content, media_type='application/zip', headers={
-                'Content-Disposition': f'attachment; filename="scenario_{scenario_id}.zip"',
-                'X-Celeris-Run': job['base_run_id'], 'X-Export-Scope': 'frozen_scenario'})
-        except (ValueError, FileNotFoundError) as error:
-            raise scenario_error(error)
 
-    def require_event_calendar(selected, identifier):
-        try:
-            return resolve_event_calendar(output, *selected, identifier)
-        except FileNotFoundError as error:
-            raise HTTPException(404, str(error))
-        except (ValueError, KeyError, json.JSONDecodeError) as error:
-            raise HTTPException(409, str(error))
 
-    @app.get('/api/event-calendar')
-    def event_calendar(selected: Run, filters: Scope, event_calendar_id: str | None = None,
-                       population: Literal['forecast', '2022-12', '2023-08'] = 'forecast',
-                       limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0)):
-        try:
-            bundle, info = require_event_calendar(selected, event_calendar_id)
-        except HTTPException as error:
-            if error.status_code == 404 and event_calendar_id is None:
-                return {'run_id': selected[1]['run_id'], 'available': False, 'cacheable': False, 'reason': error.detail}
-            raise
-        rows, _, summary = calendar_selection(bundle, filters, population)
-        return {'run_id': info['source_run_id'], 'event_calendar_id': info['event_calendar_id'], 'available': True,
-            'population': population, 'total': len(rows), 'rows': json.loads(rows.iloc[offset:offset + limit].to_json(orient='records', date_format='iso')),
-            'summary': summary, 'policy': EVENT_POLICY, 'manifest_sha256': file_hash(bundle / 'manifest.json'),
-            'effect_status': 'not_fitted_or_applied'}
 
-    @app.get('/api/event-calendar/export')
-    def export_event_calendar(selected: Run, filters: Scope, event_calendar_id: str,
-                              population: Literal['forecast', '2022-12', '2023-08'] = 'forecast'):
-        bundle, info = require_event_calendar(selected, event_calendar_id)
-        return Response(event_calendar_package(bundle, info, filters, population), media_type='application/zip',
-            headers={'Content-Disposition': f'attachment; filename="event_calendar_{event_calendar_id}_{population}.zip"',
-                     'X-Export-Scope': 'current_filters'})
 
-    @app.get('/api/procurement/options')
-    def procurement_inputs(selected: Run, filters: Scope):
-        try:
-            return procurement_options(output, selected[1]['run_id'], filters)
-        except (ValueError, FileNotFoundError) as error:
-            raise scenario_error(error)
 
-    @app.post('/api/procurement/reviews', status_code=201)
-    def create_procurement_review(request: ProcurementReview):
-        try:
-            return save_review(output, request)
-        except (ValueError, FileNotFoundError) as error:
-            raise scenario_error(error)
 
-    @app.get('/api/procurement/reviews')
-    def procurement_reviews(selected: Run, limit: int = Query(20, ge=1, le=100)):
-        try:
-            return {'run_id': selected[1]['run_id'], 'reviews': list_reviews(output, selected[1]['run_id'], limit), 'cacheable': False}
-        except (ValueError, FileNotFoundError) as error:
-            raise scenario_error(error)
 
-    @app.get('/api/procurement/reviews/{review_id}')
-    def procurement_review(review_id: str, run_id: str | None = None):
-        try:
-            return load_review(output, review_id, run_id)
-        except (ValueError, FileNotFoundError) as error:
-            raise scenario_error(error)
 
-    @app.get('/api/procurement/reviews/{review_id}/export')
-    def procurement_review_export(review_id: str, run_id: str | None = None):
-        try:
-            report = load_review(output, review_id, run_id)
-            return Response(json.dumps(report, indent=2, allow_nan=False) + '\n', media_type='application/json', headers={
-                'Content-Disposition': f'attachment; filename="procurement_readiness_{review_id}.json"',
-                'X-Celeris-Run': report['run_id'], 'X-Export-Scope': 'frozen_review'})
-        except (ValueError, FileNotFoundError) as error:
-            raise scenario_error(error)
 
     @app.get("/api/filters")
     def filter_options(selected: Run, filters: Scope):
@@ -351,8 +190,8 @@ def create_app(output=Path("outputs"), ui_directory=None):
     @app.get("/api/accuracy")
     def accuracy(selected: Run, filters: Scope,
                  group_by: Literal["overall", "horizon", "family", "region", "actual_basis"] = "overall",
-                 model_id: Literal["B1", "B2", "M1", "M1F"] | None = None,
-                 origin: str | None = Query(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")):
+                 model_id: Literal["B2", "C_25", "V2_A_TW15"] | None = None,
+                 origin: Literal["2022-12", "2023-08"] | None = None):
         from .backtest import aggregate_metrics
         path, manifest = selected
         require_backtest(manifest)
@@ -365,7 +204,7 @@ def create_app(output=Path("outputs"), ui_directory=None):
             params.append(origin + "-01")
         with read_catalog(output, manifest["run_id"]) as (db, _):
             predictions = db.execute("SELECT * FROM backtest_prediction WHERE run_id=?" + clause, [manifest["run_id"], *params]).df()
-        dimensions = ["model_id", "origin_month"] + ([group_by] if group_by != "overall" else [])
+        dimensions = ["model_id"] + ([group_by] if group_by != "overall" else [])
         metrics = aggregate_metrics(predictions, dimensions)
         summary = json.loads((path / "backtest_summary.json").read_text(encoding="utf-8"))
         return {"run_id": manifest["run_id"], "metrics": json.loads(metrics.to_json(orient="records", date_format="iso")),
@@ -373,26 +212,6 @@ def create_app(output=Path("outputs"), ui_directory=None):
                 "knowledge_policy": summary["knowledge_policy"], "limitations": summary["limitations"],
                 "locked_evaluation_run": False}
 
-    @app.get('/api/final-evaluation')
-    def final_evaluation(selected: Run, filters: Scope,
-                         group_by: Literal['overall', 'horizon', 'family', 'region', 'actual_basis'] = 'overall',
-                         limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)):
-        from .backtest import aggregate_metrics
-        source, manifest = selected
-        try:
-            evidence = load_final_evidence(source, manifest)
-            if evidence is None:
-                return {'status': 'unavailable', 'run_id': manifest['run_id'],
-                        'reason': 'No final evaluation is attached to this saved run.'}
-            rows = filter_stockouts(evidence.pop('rows'), filters).sort_values(['target_month', 'sku_id', 'region'])
-            dimensions = ['model_id', 'origin_month'] + ([group_by] if group_by != 'overall' else [])
-            return {'status': 'available', 'run_id': manifest['run_id'], **evidence,
-                    'scope': filters.model_dump(), 'total': len(rows), 'offset': offset, 'limit': limit,
-                    'metrics': json.loads(aggregate_metrics(rows, dimensions).to_json(orient='records', date_format='iso')),
-                    'rows': json.loads(rows.iloc[offset:offset + limit].to_json(orient='records', date_format='iso')),
-                    'scope_note': 'Filters describe the fixed holdout; they never change the selected model, full-population results or validation blocks.'}
-        except (OSError, ValueError, KeyError, AssertionError) as error:
-            raise HTTPException(409, str(error))
 
     @app.get("/api/backtests")
     def backtests(selected: Run, filters: Scope, limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)):
@@ -405,82 +224,10 @@ def create_app(output=Path("outputs"), ui_directory=None):
                 " ORDER BY model_id,origin_month,target_month,sku_id,region LIMIT ? OFFSET ?", [manifest["run_id"], *params, limit, offset]))
         return {"run_id": manifest["run_id"], "total": total, "rows": rows}
 
-    def require_intervals(selected, comparison_id):
-        source, manifest = selected
-        try:
-            return load_interval_evidence(output, source, manifest, comparison_id)
-        except FileNotFoundError as error:
-            raise HTTPException(409, str(error))
-        except (ValueError, KeyError) as error:
-            raise HTTPException(422 if str(error).startswith('Invalid interval') else 409, str(error))
 
-    def scoped_intervals(rows, filters, origin):
-        rows = filter_stockouts(rows, filters)
-        if origin:
-            rows = rows.loc[rows.origin_month.eq(pd.Timestamp(origin))]
-        return rows.sort_values(['origin_month', 'target_month', 'sku_id', 'region']).reset_index(drop=True)
 
-    @app.get('/api/intervals')
-    def intervals(selected: Run, filters: Scope, interval_comparison_id: str | None = None,
-                  origin: Literal['2022-12', '2023-08'] | None = None,
-                  group_by: Literal['overall', 'horizon', 'family', 'region', 'actual_basis'] = 'overall',
-                  limit: int = Query(20, ge=1, le=500), offset: int = Query(0, ge=0)):
-        try:
-            rows, summary, _, info = require_intervals(selected, interval_comparison_id)
-        except HTTPException as error:
-            if interval_comparison_id is None and error.status_code == 409 and str(error.detail).startswith('No saved B1 interval'):
-                return {'run_id': selected[1]['run_id'], 'available': False, 'cacheable': False,
-                        'interval_comparison_id': None, 'reason': str(error.detail)}
-            raise
-        rows = scoped_intervals(rows, filters, origin)
-        metrics = interval_metrics(rows, summary['policy']) if len(rows) else pd.DataFrame()
-        if len(metrics):
-            metrics = metrics.loc[metrics.dimension.eq(group_by) & metrics.origin.ne('pooled')]
-        return {'run_id': selected[1]['run_id'], 'available': True, 'interval_comparison_id': info['comparison_id'],
-            'candidate_id': summary['candidate_id'], 'global_decision': summary['decision'],
-            'global_gate_count': summary['gates'], 'global_failed_gates': summary['failed_gates'],
-            'global_metrics': summary['overall_metrics'], 'policy': summary['policy'],
-            'metrics': json.loads(metrics.to_json(orient='records', date_format='iso')),
-            'rows': json.loads(rows.iloc[offset:offset + limit].to_json(orient='records', date_format='iso')),
-            'total': len(rows), 'scope': filters.model_dump(), 'origin': origin, 'group_by': group_by,
-            'scope_note': 'B1 development evidence only. Filters recompute coverage on original scored labels; the frozen full-cohort gate decision is unchanged. These intervals are not active future forecasts or aggregate quantiles.'}
 
-    def require_joint_paths(selected, comparison_id):
-        try:
-            return load_path_evidence(output, *selected, comparison_id)
-        except FileNotFoundError as error:
-            raise HTTPException(409, str(error))
-        except (ValueError, KeyError) as error:
-            raise HTTPException(422 if str(error).startswith('Invalid joint-path') else 409, str(error))
 
-    @app.get('/api/joint-paths')
-    def joint_paths(selected: Run, filters: Scope, joint_path_comparison_id: str | None = None,
-                    origin: Literal['2022-12', '2023-08'] | None = None,
-                    group_by: Literal['overall', 'horizon', 'family', 'region', 'actual_basis'] = 'overall',
-                    view: Literal['predictions', 'windows'] = 'predictions',
-                    window_length: WindowLength = None,
-                    limit: int = Query(20, ge=1, le=500), offset: int = Query(0, ge=0)):
-        try:
-            rows, summary, gates, bundle, info = require_joint_paths(selected, joint_path_comparison_id)
-        except HTTPException as error:
-            if joint_path_comparison_id is None and error.status_code == 409 and str(error.detail).startswith('No saved B1 joint-path'):
-                return {'run_id': selected[1]['run_id'], 'available': False, 'cacheable': False,
-                        'joint_path_comparison_id': None, 'reason': str(error.detail)}
-            raise
-        rows, windows = select_path_evidence(rows, bundle, filters, origin, window_length)
-        marginal, sums = selected_path_metrics(rows, windows, summary['policy'], group_by)
-        displayed = rows if view == 'predictions' else windows
-        serial = lambda frame: json.loads(frame.to_json(orient='records', date_format='iso'))
-        return {'run_id': selected[1]['run_id'], 'available': True, 'joint_path_comparison_id': info['comparison_id'],
-            'candidate_id': summary['candidate_id'], 'global_decision': summary['decision'],
-            'global_gate_count': summary['gates'], 'global_failed_gates': summary['failed_gates'],
-            'global_gates': serial(gates), 'global_sum_metrics': summary['sum_metrics'],
-            'global_marginal_metrics': summary['marginal_overall'], 'global_folds': summary['folds'],
-            'policy': summary['policy'], 'metrics': serial(marginal), 'window_metrics': serial(sums),
-            'rows': serial(displayed.iloc[offset:offset + limit]), 'total': len(displayed),
-            'scope': filters.model_dump(), 'origin': origin, 'group_by': group_by, 'view': view,
-            'window_length': window_length, 'planning_available': False, 'future_paths_available': False,
-            'scope_note': 'Inactive B1 development evidence. Selected metrics retain original masks; windows require every component in scope. Global gates and aggregate diagnostics always retain the full original population and are not recomputed by filters. Scored-component aggregates cannot validate missing full-population truth.'}
 
     @app.get("/api/prices")
     def prices(selected: Run, filters: Scope, limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)):
@@ -778,48 +525,9 @@ def create_app(output=Path("outputs"), ui_directory=None):
         return {"run_id": manifest["run_id"], "stockout": json.loads(selected_rows.to_json(orient="records", date_format="iso"))[0],
                 "source_rows": raw_rows, "balance_equation": "Requested + carried in = shipped + backordered + lost"}
 
-    def require_launch(selected, audit_id):
-        source, manifest = selected
-        try:
-            return resolve_launch_audit(output, source, manifest, audit_id)
-        except FileNotFoundError as error:
-            raise HTTPException(409, str(error))
-        except ValueError as error:
-            raise HTTPException(422 if str(error).startswith("Invalid") else 409, str(error))
 
-    def scoped_launch(bundle, filters):
-        rows = pd.read_parquet(bundle / "pair_support.parquet")
-        if any(filters.model_dump().values()):
-            members = scope_frame(pd.read_parquet(bundle / "launch_scope.parquet"), filters)
-            rows = rows.loc[rows.support_id.isin(members.support_id)]
-        return rows
 
-    @app.get("/api/launch-support")
-    def launch_support(selected: Run, filters: Scope, launch_audit_id: str | None = None,
-                       origin: Literal["2022-12", "2023-08"] | None = None,
-                       limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0)):
-        bundle, info = require_launch(selected, launch_audit_id)
-        rows = scoped_launch(bundle, filters)
-        if origin:
-            rows = rows.loc[rows.origin_month.eq(pd.Timestamp(origin))]
-        summary = json.loads((bundle / "summary.json").read_text(encoding="utf-8"))
-        return {"run_id": info["source_run_id"], "launch_audit_id": info["audit_id"], "total": len(rows),
-            "rows": json.loads(rows.iloc[offset:offset + limit].to_json(orient="records", date_format="iso")),
-            "global_decision": summary["decision"], "global_folds": summary["folds"], "policy": summary["policy"],
-            "scope": "Pair evidence matches either member's origin-known assignment. Donor counts and global decisions retain the full declared cohort.",
-            "limitations": summary["limitations"]}
 
-    @app.get("/api/launch-support/{support_id}")
-    def launch_detail(support_id: str, selected: Run, filters: Scope, launch_audit_id: str | None = None):
-        bundle, info = require_launch(selected, launch_audit_id)
-        row = scoped_launch(bundle, filters).loc[lambda frame: frame.support_id.eq(support_id)]
-        if row.empty:
-            raise HTTPException(404, "Unknown launch support evidence in this scope")
-        inputs = pd.read_parquet(bundle / "launch_history_input.parquet")
-        inputs = inputs.loc[inputs.support_id.eq(support_id)].sort_values(["role", "month"])
-        return {"run_id": info["source_run_id"], "launch_audit_id": info["audit_id"],
-            "support": json.loads(row.to_json(orient="records", date_format="iso"))[0],
-            "observations": json.loads(inputs.to_json(orient="records", date_format="iso"))}
 
     def scoped_register(bundle, filters):
         register = pd.read_parquet(bundle / "anomaly_register.parquet")
@@ -928,59 +636,7 @@ def create_app(output=Path("outputs"), ui_directory=None):
         source, manifest = selected
         detection, interval, joint_path, final, view = None, None, None, None, {}
         try:
-            if kind in {'final_predictions', 'final_metrics'}:
-                from .backtest import aggregate_metrics
-                final = load_final_evidence(source, manifest)
-                if final is None:
-                    raise ValueError('No final evaluation is attached to this saved run.')
-                rows = filter_stockouts(final.pop('rows'), filters).sort_values(['target_month', 'sku_id', 'region'])
-                consumed = final['source_artifact_hashes']
-                view = {'model_id': final['policy']['selected_model'], 'origin': final['policy']['evaluation']['origin']}
-                if kind == 'final_metrics':
-                    dimensions = ['model_id', 'origin_month'] + ([group_by] if group_by != 'overall' else [])
-                    columns = dimensions + ['n', 'predicted_rows', 'unscored_rows', 'series_n', 'abs_error_sum',
-                        'error_sum', 'actual_sum', 'mae', 'wape', 'bias', 'scoring_coverage', 'interval_coverage', 'pinball_loss']
-                    rows = aggregate_metrics(rows, dimensions).reindex(columns=columns)
-                    rows.insert(0, 'run_id', manifest['run_id'])
-                    view['group_by'] = group_by
-            elif kind.startswith('joint_path_'):
-                leaves, summary, _, bundle, info = require_joint_paths(selected, joint_path_comparison_id)
-                leaves, windows = select_path_evidence(leaves, bundle, filters, origin, window_length)
-                marginal, sums = selected_path_metrics(leaves, windows, summary['policy'], group_by)
-                rows = {'joint_path_predictions': leaves, 'joint_path_windows': windows,
-                        'joint_path_metrics': marginal, 'joint_path_window_metrics': sums}[kind].copy()
-                rows.insert(0, 'run_id', manifest['run_id'])
-                view = {'model_id': 'B1'}
-                if origin:
-                    view['origin'] = origin
-                if kind == 'joint_path_metrics':
-                    view['group_by'] = group_by
-                if kind in {'joint_path_windows', 'joint_path_window_metrics'} and window_length:
-                    view['window_length'] = window_length
-                consumed = info['source_artifact_hashes']
-                joint_path = {'joint_path_comparison_id': info['comparison_id'],
-                    'joint_path_manifest_sha256': file_hash(bundle / 'manifest.json'),
-                    'joint_path_artifact_hashes': {a['relative_path']: a['sha256'] for a in info['artifacts']},
-                    'joint_path_policy': summary['policy'], 'global_joint_path_decision': summary['decision'],
-                    'global_joint_path_gate_count': summary['gates'], 'global_joint_path_failed_gates': summary['failed_gates'],
-                    'planning_available': False, 'future_paths_available': False}
-            elif kind in {'interval_predictions', 'interval_metrics'}:
-                rows, summary, bundle, info = require_intervals(selected, interval_comparison_id)
-                rows = scoped_intervals(rows, filters, origin)
-                if kind == 'interval_metrics':
-                    metrics = interval_metrics(rows, summary['policy'])
-                    rows = metrics.loc[metrics.dimension.eq(group_by) & metrics.origin.ne('pooled')]
-                    view['group_by'] = group_by
-                if origin:
-                    view['origin'] = origin
-                view['model_id'] = 'B1'
-                rows = rows.copy()
-                rows.insert(0, 'run_id', manifest['run_id'])
-                consumed = info['source_artifact_hashes']
-                interval = {'interval_comparison_id': info['comparison_id'], 'manifest_sha256': file_hash(bundle / 'manifest.json'),
-                    'artifact_hashes': {a['relative_path']: a['sha256'] for a in info['artifacts']},
-                    'global_decision': summary['decision'], 'policy': summary['policy']}
-            elif kind == 'reconciliation':
+            if kind == 'reconciliation':
                 _, aggregates, _, _, consumed = reconcile_selection(source, manifest, filters)
                 rows = aggregates.loc[aggregates.level.eq(level)].copy()
                 rows.insert(0, 'run_id', manifest['run_id'])
@@ -1043,45 +699,9 @@ def create_app(output=Path("outputs"), ui_directory=None):
             raise HTTPException(409, "Artifact integrity failure")
         return FileResponse(target, filename=target.name, headers={"X-Celeris-Run": manifest["run_id"], "X-Export-Scope": "full_run"})
 
-    @app.get("/api/experiments")
-    def experiments(selected: Run):
-        from .experiment_evidence import inventory
-        return {"run_id": selected[1]["run_id"], **inventory(output)}
 
-    def experiment_selection(selected, kind, bundle_id, manifest_sha256, filters, model_id, origin, group_by):
-        from .experiment_evidence import evidence
-        try:
-            return evidence(output, selected, kind, bundle_id, manifest_sha256, filters,
-                model=model_id, origin=origin, group=group_by)
-        except FileNotFoundError as error:
-            raise HTTPException(404, str(error))
-        except (OSError, ValueError, KeyError, AssertionError, TypeError) as error:
-            raise HTTPException(409, str(error))
 
-    @app.get("/api/experiments/{kind}/{bundle_id}")
-    def experiment_detail(kind: str, bundle_id: str, selected: Run, filters: Scope, manifest_sha256: str,
-            model_id: str | None = None, origin: Literal["2022-12", "2023-08"] | None = None,
-            group_by: Literal["overall", "horizon", "horizon_band", "family", "region", "demand_pattern"] = "overall",
-            offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200)):
-        metadata, metrics, predictions, gates = experiment_selection(selected, kind, bundle_id,
-            manifest_sha256, filters, model_id, origin, group_by)
-        def values(frame):
-            return json.loads(frame.to_json(orient="records", date_format="iso"))
-        return {**metadata, "metrics": values(metrics), "global_gates": values(gates),
-            "rows": values(predictions.iloc[offset:offset + limit]), "offset": offset, "limit": limit,
-            "total": len(predictions)}
 
-    @app.get("/api/experiments/{kind}/{bundle_id}/export")
-    def experiment_export(kind: str, bundle_id: str, selected: Run, filters: Scope, manifest_sha256: str,
-            model_id: str | None = None, origin: Literal["2022-12", "2023-08"] | None = None,
-            group_by: Literal["overall", "horizon", "horizon_band", "family", "region", "demand_pattern"] = "overall"):
-        from .experiment_evidence import evidence_zip
-        metadata, metrics, predictions, gates = experiment_selection(selected, kind, bundle_id,
-            manifest_sha256, filters, model_id, origin, group_by)
-        return Response(evidence_zip(metadata, metrics, predictions, gates), media_type="application/zip", headers={
-            "Content-Disposition": f'attachment; filename="development_{bundle_id}.zip"',
-            "X-Celeris-Run": selected[1]["run_id"], "X-Experiment-Bundle": bundle_id,
-            "X-Experiment-Manifest": manifest_sha256, "X-Export-Rows": str(len(predictions))})
 
     if ui_directory is not None:
         ui = Path(ui_directory).resolve()
