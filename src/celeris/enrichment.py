@@ -76,23 +76,29 @@ class OriginEnrichment:
             for name in HISTORY_FEATURES + MACRO_FEATURES:
                 result[name] = pd.Series(dtype=float)
             return result
-        if not rows.feature_cutoff.eq(rows.origin_month).all():
-            raise ValueError("Enrichment requires origin-local features")
-        result = rows.copy()
-        for window in [3, 6]:
-            result[f"mean_{window}_minus_12"] = result[f"mean_{window}"] - result.mean_12
-            result[f"mean_{window}_ratio_12"] = result[f"mean_{window}"] / result.mean_12.where(result.mean_12.gt(0))
-        result["mean_3_minus_6"] = result.mean_3 - result.mean_6
-        result["cv_12"] = result.std_12 / result.mean_12.where(result.mean_12.gt(0))
-        result["positive_mean_12"] = result.mean_12 * result.observed_count_12 / result.positive_count_12.where(result.positive_count_12.gt(0))
-        result["horizon_level_change"] = result.mean_3_minus_12 * result.horizon / 12
-        result["zero_share_3_minus_12"] = result.zero_share_3 - result.zero_share_12
-        result["lag_1_minus_mean_12"] = result.lag_1 - result.mean_12
+        result = history_interactions(rows)
         macro = pd.DataFrame([self.macro_at(origin) for origin in sorted(result.origin_month.unique())])
         return result.merge(macro, on="origin_month", how="left", sort=False, validate="many_to_one")
 
     def provenance(self):
         return pd.DataFrame(self.evidence)
+
+
+def history_interactions(rows):
+    """Origin-local arithmetic shared with the approved macro-free production recipe."""
+    if not rows.feature_cutoff.eq(rows.origin_month).all():
+        raise ValueError("Enrichment requires origin-local features")
+    result = rows.copy()
+    for window in [3, 6]:
+        result[f"mean_{window}_minus_12"] = result[f"mean_{window}"] - result.mean_12
+        result[f"mean_{window}_ratio_12"] = result[f"mean_{window}"] / result.mean_12.where(result.mean_12.gt(0))
+    result["mean_3_minus_6"] = result.mean_3 - result.mean_6
+    result["cv_12"] = result.std_12 / result.mean_12.where(result.mean_12.gt(0))
+    result["positive_mean_12"] = result.mean_12 * result.observed_count_12 / result.positive_count_12.where(result.positive_count_12.gt(0))
+    result["horizon_level_change"] = result.mean_3_minus_12 * result.horizon / 12
+    result["zero_share_3_minus_12"] = result.zero_share_3 - result.zero_share_12
+    result["lag_1_minus_mean_12"] = result.lag_1 - result.mean_12
+    return result
 
 
 def enriched_dictionary():

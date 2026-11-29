@@ -23,6 +23,12 @@ def numeric_features(groups):
 def extra_at(history, keys, origin):
     """History is an as-of snapshot. Aggregates describe observed components only."""
     origin = development_cutoff(origin)
+    return _extra_at_snapshot(history, keys, origin)
+
+
+def _extra_at_snapshot(history, keys, origin):
+    """Shared arithmetic; callers must enforce their declared admission cutoff."""
+    origin = pd.Timestamp(origin)
     history = history.loc[history.month.le(origin)].copy()
     if history.duplicated(["month", "sku_id", "region"]).any():
         raise ValueError("Duplicate historical feature keys")

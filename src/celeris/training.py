@@ -57,13 +57,15 @@ def frame_hash(rows):
 
 
 class TemporalExamples:
+    cutoff = staticmethod(development_cutoff)
+
     def __init__(self, frames):
         self.frames = frames
         self.snapshots = {}
         self.expanded = {}
 
     def at(self, origin):
-        origin = development_cutoff(origin).strftime("%Y-%m")
+        origin = self.cutoff(origin).strftime("%Y-%m")
         if origin not in self.snapshots:
             self.snapshots[origin] = snapshot(self.frames, origin)
             LOGGER.info("Rebuilt training snapshot at %s: %s eligible labels", origin,
@@ -71,14 +73,14 @@ class TemporalExamples:
         return self.snapshots[origin]
 
     def features_at(self, origin):
-        origin = development_cutoff(origin).strftime("%Y-%m")
+        origin = self.cutoff(origin).strftime("%Y-%m")
         if origin not in self.expanded:
             history, master, _ = self.at(origin)
             self.expanded[origin] = model_features(history, master, prediction_keys(history, origin), origin)
         return self.expanded[origin]
 
     def labelled_at(self, origin, fit_cutoff):
-        cutoff = development_cutoff(fit_cutoff)
+        cutoff = self.cutoff(fit_cutoff)
         if pd.Timestamp(origin) >= cutoff:
             raise ValueError("Training origin must precede label cutoff")
         labels, _, _ = self.at(cutoff)
@@ -93,7 +95,7 @@ class TemporalExamples:
         return result
 
     def build(self, fit_cutoff):
-        cutoff = development_cutoff(fit_cutoff)
+        cutoff = self.cutoff(fit_cutoff)
         history, _, _ = self.at(cutoff)
         known = history.loc[history.training_eligible]
         if known.empty:

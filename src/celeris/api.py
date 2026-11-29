@@ -130,6 +130,7 @@ def create_app(output=Path("outputs"), ui_directory=None):
                     'cutoff_month': manifest['cutoff_month'], 'checkpoint': manifest['checkpoint'],
                     'selected_model': manifest.get('selected_model', manifest['config']['baseline']),
                     'frozen_point': bool(manifest.get('locked_evaluation_run', False)),
+                    'production_refit': bool(manifest.get('production_refit', False)),
                     'catalogue_correction': bool(manifest.get('catalogue_correction')),
                     'active': manifest['run_id'] == active_id,
                 })
@@ -334,6 +335,7 @@ def create_app(output=Path("outputs"), ui_directory=None):
         return {"run_id": manifest["run_id"], "checkpoint": manifest["checkpoint"], "history": history,
                 "selected_model": manifest.get('selected_model', manifest['config']['baseline']),
                 "locked_evaluation_run": manifest.get('locked_evaluation_run', False),
+                "production_refit": manifest.get('production_refit', False),
                 "timeline": {"history_start": manifest["config"]["history_start"],
                              "history_end": manifest["cutoff_month"], "forecast_end": manifest["config"]["forecast_end"]},
                 "forecast": forecast, "forecast_units": sum(r["baseline_point"] for r in forecast),

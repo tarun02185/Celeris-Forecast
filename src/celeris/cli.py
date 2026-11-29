@@ -107,6 +107,16 @@ def main():
         command.add_argument('--policy', type=Path, default=Path('config/final_policy.json'))
         if name != 'freeze-final-policy':
             command.add_argument('--input', type=Path, required=True)
+    freeze_production = sub.add_parser('freeze-production', help='Freeze an explicitly approved production refit policy')
+    freeze_production.add_argument('--output', type=Path, default=Path('outputs'))
+    freeze_production.add_argument('--approval', type=Path, required=True)
+    production = sub.add_parser('refit-production', help='Fit the approved fixed Tweedie recipe once, without scoring or activation')
+    production.add_argument('--output', type=Path, default=Path('outputs'))
+    production.add_argument('--input', type=Path, required=True)
+    production.add_argument('--freeze', type=Path, required=True)
+    replay = sub.add_parser('verify-production', help='Replay the saved production model and full submission')
+    replay.add_argument('--output', type=Path, default=Path('outputs'))
+    replay.add_argument('--run-id', required=True)
     serve = sub.add_parser("serve", help="Start local analytics and isolated planning jobs")
     serve.add_argument("--output", type=Path, default=Path("outputs"))
     serve.add_argument("--port", type=int, default=8000)
@@ -194,6 +204,16 @@ def main():
         from .finalization import evaluate_final, refit_final
         operation = evaluate_final if args.command == 'evaluate-final' else refit_final
         print(json.dumps({'result_path': str(operation(args.input, args.output, args.policy))}, indent=2))
+    elif args.command == 'freeze-production':
+        from .production import freeze_production
+        print(json.dumps({'freeze_path': str(freeze_production(args.output, args.approval))}, indent=2))
+    elif args.command == 'refit-production':
+        logging.basicConfig(level=logging.INFO, format='%(message)s')
+        from .production import refit_production
+        print(json.dumps({'run_path': str(refit_production(args.input, args.output, args.freeze))}, indent=2))
+    elif args.command == 'verify-production':
+        from .production import verify_production
+        print(json.dumps(verify_production(args.output, args.run_id), indent=2))
     elif args.command == 'package-run':
         from .release import package_run
         print(json.dumps(package_run(args.output, args.destination, args.source, args.run_id, evidence=args.evidence), indent=2))

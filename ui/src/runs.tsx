@@ -3,7 +3,7 @@ import { Popover } from './popover';
 import { changeQuery, month, useApi, type Row } from './state';
 
 export function runLabel(run: Row) {
-  return `${run.selected_model || run.config?.baseline || 'Unknown model'} · ${run.frozen_point || run.locked_evaluation_run ? 'Frozen point' : 'Provisional baseline'}`;
+  return `${run.selected_model || run.config?.baseline || 'Unknown model'} · ${run.production_refit ? 'Production refit' : run.frozen_point || run.locked_evaluation_run ? 'Frozen point' : 'Provisional baseline'}`;
 }
 
 export function RunPicker({ params }: { params: URLSearchParams }) {
